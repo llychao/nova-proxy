@@ -1,72 +1,72 @@
 {
-  "updated_at": "2026-12-27T10:35:13Z",
+  "updated_at": "2026-12-27T10:44:53Z",
   "test_url": "https://www.gstatic.com/generate_204",
-  "tested": 689,
-  "working": 485,
+  "tested": 692,
+  "working": 489,
   "candidate_count": 150,
   "picked": [
     {
-      "name": "🇺🇸US-158.173.4.209-0221",
-      "host": "158.173.4.209",
+      "name": "🏳[www.v2nodes.com] ss- #12",
+      "host": "216.106.176.112",
       "port": 19999,
       "protocol": "",
-      "latency_ms": 43
+      "latency_ms": 30
     },
     {
-      "name": "🇺🇸[www.v2nodes.com] ss-US-1626... #3",
-      "host": "158.173.4.9",
+      "name": "🇺🇸US-185.230.230.18-0179",
+      "host": "185.230.230.18",
       "port": 19999,
       "protocol": "",
-      "latency_ms": 46
+      "latency_ms": 32
     },
     {
-      "name": "🇺🇸US-185.122.130.9-4970",
-      "host": "185.122.130.9",
+      "name": "🇺🇸 美国 | USA #1",
+      "host": "38.86.135.39",
+      "port": 19999,
+      "protocol": "",
+      "latency_ms": 33
+    },
+    {
+      "name": "🇺🇸US-45.86.51.18-0163",
+      "host": "45.86.51.18",
+      "port": 19999,
+      "protocol": "",
+      "latency_ms": 33
+    },
+    {
+      "name": "🇺🇸 美国 | USA 5",
+      "host": "38.86.135.39",
+      "port": 1270,
+      "protocol": "",
+      "latency_ms": 50
+    },
+    {
+      "name": "🇺🇸US_20|1.6MB/s",
+      "host": "157.254.25.9",
       "port": 19999,
       "protocol": "",
       "latency_ms": 51
     },
     {
-      "name": "🇺🇸US_2|1.0MB/s",
-      "host": "185.116.173.18",
+      "name": "🇺🇸US-185.155.103.209-5012",
+      "host": "185.155.103.209",
       "port": 19999,
       "protocol": "",
-      "latency_ms": 55
+      "latency_ms": 52
     },
     {
-      "name": "🇺🇸US-176.116.34.18-0166",
-      "host": "176.116.34.18",
+      "name": "🇺🇸US-193.151.163.18-0162",
+      "host": "193.151.163.18",
       "port": 19999,
       "protocol": "",
-      "latency_ms": 56
+      "latency_ms": 53
     },
     {
-      "name": "🇬🇧 英国 | GBR 3",
-      "host": "176.126.192.15",
-      "port": 11371,
-      "protocol": "",
-      "latency_ms": 58
-    },
-    {
-      "name": "🇺🇸US_19|2.7MB/s",
-      "host": "185.116.173.9",
+      "name": "🇺🇸US-188.208.48.9-0183",
+      "host": "188.208.48.9",
       "port": 19999,
       "protocol": "",
-      "latency_ms": 69
-    },
-    {
-      "name": "🇺🇸US-185.122.130.27-4952",
-      "host": "185.122.130.27",
-      "port": 19999,
-      "protocol": "",
-      "latency_ms": 72
-    },
-    {
-      "name": "🇺🇸US-69.10.173.62-5154",
-      "host": "69.10.173.62",
-      "port": 19999,
-      "protocol": "",
-      "latency_ms": 84
+      "latency_ms": 53
     }
   ]
 }
