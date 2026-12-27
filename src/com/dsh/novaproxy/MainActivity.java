@@ -32,11 +32,13 @@ import android.view.Window;
 import android.view.WindowManager;
 import android.widget.BaseAdapter;
 import android.widget.AbsListView;
+import android.widget.AdapterView;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ListView;
+import android.widget.Spinner;
 import android.widget.TextView;
 
 import java.io.ByteArrayOutputStream;
@@ -63,6 +65,15 @@ import org.json.JSONObject;
 public class MainActivity extends Activity {
     private static final int REQ_VPN = 1001;
     private static final String DEFAULT_SUB = "https://api.github.com/repos/free-nodes/v2rayfree/contents/sub?ref=main";
+    private static final String PREF_CUSTOM_SUBS = "custom_subs";
+    private static final String[][] PRESET_SUBS = new String[][]{
+            {"默认 · v2rayfree", DEFAULT_SUB},
+            {"ripao · 推荐", "https://ghproxy.net/https://raw.githubusercontent.com/ripaojiedian/freenode/main/sub"},
+            {"Pawdroid · 推荐", "https://ghproxy.net/https://raw.githubusercontent.com/Pawdroid/Free-servers/main/sub"},
+            {"ermaozi · 合集", "https://ghproxy.net/https://raw.githubusercontent.com/ermaozi/get_subscribe/main/subscribe/v2ray.txt"},
+            {"NoMoreWalls · 合集", "https://ghproxy.net/https://raw.githubusercontent.com/peasoft/NoMoreWalls/master/list.txt"},
+            {"Eternity · SS合集", "https://ghproxy.net/https://raw.githubusercontent.com/mahdibland/V2RayAggregator/master/Eternity.txt"}
+    };
     private static final String SPEED_TEST_URL = "https://www.gstatic.com/generate_204";
     private static final String BACKUP_NODES_RAW =
             "https://raw.githubusercontent.com/llychao/nova-proxy/main/assets/nodes.txt";
@@ -93,6 +104,10 @@ public class MainActivity extends Activity {
     private static final int C_ROSE = 0xFFFF8092;
     private SharedPreferences prefs;
     private EditText urlEdit;
+    private Spinner subSpinner;
+    private SubOptionAdapter subAdapter;
+    private final List<SubOption> subOptions = new ArrayList<>();
+    private boolean subSpinnerSyncing;
     private TextView statusView, infoView, heroState, heroChip, nodeHeaderView, nodeCountView;
     private View heroDot;
     private TextView updateBtn, connectBtn, testBtn, backupBtn, manualBtn, speedBtn;
@@ -386,6 +401,31 @@ public class MainActivity extends Activity {
         urlLp.setMargins(0, dp(6), 0, 0);
         root.addView(urlEdit, urlLp);
 
+        subSpinner = new Spinner(this);
+        subSpinner.setBackground(rounded(0xFF0E1825, 0xFF24374E, dp(12)));
+        subSpinner.setPadding(dp(11), 0, dp(8), 0);
+        subSpinner.setPopupBackgroundDrawable(rounded(0xFF162434, 0xFF2B425E, dp(12)));
+        LinearLayout.LayoutParams spinnerLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        spinnerLp.setMargins(0, dp(6), 0, 0);
+        root.addView(subSpinner, spinnerLp);
+
+        loadSubOptions();
+        subAdapter = new SubOptionAdapter();
+        subSpinner.setAdapter(subAdapter);
+        subSpinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
+                if (subSpinnerSyncing || position < 0 || position >= subOptions.size()) return;
+                String url = subOptions.get(position).url;
+                if (!url.equals(urlEdit.getText().toString().trim())) {
+                    urlEdit.setText(url);
+                    urlEdit.setSelection(urlEdit.getText().length());
+                }
+            }
+            @Override public void onNothingSelected(AdapterView<?> parent) {}
+        });
+        syncSubSpinnerTo(urlEdit.getText().toString().trim());
+
         // —— 五个快捷操作 ——
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
@@ -480,6 +520,98 @@ public class MainActivity extends Activity {
     private static final class ParsedNodes {
         final List<ProxyConfig.Node> usable = new ArrayList<>();
         int skipped;
+    }
+
+    private static final class SubOption {
+        final String label;
+        final String url;
+        SubOption(String label, String url) {
+            this.label = label;
+            this.url = url;
+        }
+    }
+
+    private void loadSubOptions() {
+        subOptions.clear();
+        for (String[] item : PRESET_SUBS) {
+            subOptions.add(new SubOption(item[0], item[1]));
+        }
+        String saved = prefs.getString(PREF_CUSTOM_SUBS, "");
+        for (String line : saved.split("\n")) {
+            String url = line.trim();
+            if (url.isEmpty() || findSubOption(url) >= 0) continue;
+            subOptions.add(new SubOption("自定义 · " + shortSubUrl(url), url));
+        }
+    }
+
+    private int findSubOption(String url) {
+        for (int i = 0; i < subOptions.size(); i++) {
+            if (subOptions.get(i).url.equals(url)) return i;
+        }
+        return -1;
+    }
+
+    private void persistCustomSub(String url) {
+        if (url.isEmpty() || findSubOption(url) >= 0) return;
+        String saved = prefs.getString(PREF_CUSTOM_SUBS, "");
+        String merged = saved.trim().isEmpty() ? url : saved + "\n" + url;
+        prefs.edit().putString(PREF_CUSTOM_SUBS, merged).apply();
+        loadSubOptions();
+        if (subAdapter != null) subAdapter.notifyDataSetChanged();
+    }
+
+    private void syncSubSpinnerTo(String url) {
+        int index = findSubOption(url);
+        if (index < 0 || subSpinner == null) return;
+        subSpinnerSyncing = true;
+        subSpinner.setSelection(index);
+        subSpinnerSyncing = false;
+    }
+
+    private String shortSubUrl(String url) {
+        String s = url.replace("https://ghproxy.net/", "").replace("https://gh-proxy.com/", "");
+        s = s.replace("https://raw.githubusercontent.com/", "gh:");
+        if (s.length() > 44) s = s.substring(0, 41) + "…";
+        return s;
+    }
+
+    private final class SubOptionAdapter extends BaseAdapter {
+        @Override public int getCount() { return subOptions.size(); }
+        @Override public Object getItem(int position) { return subOptions.get(position); }
+        @Override public long getItemId(int position) { return position; }
+
+        @Override public View getView(int position, View convertView, ViewGroup parent) {
+            TextView tv;
+            if (convertView instanceof TextView) {
+                tv = (TextView) convertView;
+            } else {
+                tv = new TextView(MainActivity.this);
+                tv.setSingleLine(true);
+                tv.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                tv.setTextSize(11f);
+                tv.setTextColor(C_TEXT);
+                tv.setPadding(dp(4), dp(8), dp(4), dp(8));
+            }
+            SubOption o = subOptions.get(position);
+            tv.setText(o.label + "   ▾");
+            return tv;
+        }
+
+        @Override public View getDropDownView(int position, View convertView, ViewGroup parent) {
+            TextView tv;
+            if (convertView instanceof TextView) {
+                tv = (TextView) convertView;
+            } else {
+                tv = new TextView(MainActivity.this);
+                tv.setTextSize(10.5f);
+                tv.setTextColor(C_TEXT);
+                tv.setPadding(dp(13), dp(10), dp(13), dp(10));
+                tv.setLineSpacing(0, 1.1f);
+            }
+            SubOption o = subOptions.get(position);
+            tv.setText(o.label + "\n" + o.url);
+            return tv;
+        }
     }
 
     private static ParsedNodes parseUsable(String text) {
@@ -930,7 +1062,7 @@ public class MainActivity extends Activity {
         titleCol.addView(title);
 
         TextView subtitle = new TextView(this);
-        subtitle.setText("粘贴节点链接，每行一个；也可粘贴 Base64 订阅");
+        subtitle.setText("粘贴节点链接或 Base64 节点文本，仅加入当前节点列表");
         subtitle.setTextSize(10.5f);
         subtitle.setTextColor(C_MUTED);
         LinearLayout.LayoutParams subLp = new LinearLayout.LayoutParams(
@@ -1323,6 +1455,8 @@ public class MainActivity extends Activity {
             statusView.setText("请填写订阅链接");
             return;
         }
+        persistCustomSub(url);
+        syncSubSpinnerTo(url);
         prefs.edit().putString("sub_url", url).apply();
         updateBtn.setEnabled(false);
         statusView.setText("正在更新订阅…");
