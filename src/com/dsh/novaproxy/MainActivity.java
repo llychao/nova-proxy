@@ -1114,13 +1114,7 @@ public class MainActivity extends Activity {
     }
 
     private List<String> getSavedManualNodes() {
-        List<String> out = new ArrayList<>();
-        String raw = prefs.getString("manual_nodes", "");
-        for (String line : raw.split("\n")) {
-            String v = line.trim();
-            if (!v.isEmpty() && !out.contains(v)) out.add(v);
-        }
-        return out;
+        return ManualNodes.read(prefs.getString("manual_nodes", ""));
     }
 
     private void saveSavedManualNodes(List<String> list) {
@@ -1314,14 +1308,8 @@ public class MainActivity extends Activity {
                 return;
             }
             List<String> merged = new ArrayList<>();
-            int added = 0;
             for (ProxyConfig.Node cur : nodes) merged.add(cur.raw);
-            for (String raw : saved) {
-                if (!merged.contains(raw)) {
-                    merged.add(raw);
-                    added++;
-                }
-            }
+            int added = ManualNodes.appendNew(merged, saved);
             if (added == 0) {
                 statusView.setText("已保存的手动节点都在当前列表中");
                 dialog.dismiss();
@@ -1358,40 +1346,33 @@ public class MainActivity extends Activity {
             }
             String decoded = SubFetcher.decodeSubscription(text);
             List<ProxyConfig.Node> parsed = ProxyConfig.parseSubscription(decoded);
-            List<String> additions = new ArrayList<>();
+            List<String> candidates = new ArrayList<>();
             int unsupported = 0;
             for (ProxyConfig.Node n : parsed) {
                 if (!n.supported || n.host.isEmpty() || n.port <= 0) {
                     unsupported++;
                     continue;
                 }
-                boolean exists = false;
-                for (ProxyConfig.Node cur : nodes) {
-                    if (cur.raw.equals(n.raw)) {
-                        exists = true;
-                        break;
-                    }
-                }
-                if (!exists) additions.add(n.raw);
+                candidates.add(n.raw);
             }
-            if (additions.isEmpty()) {
+            List<String> mergedNodes = new ArrayList<>();
+            for (ProxyConfig.Node cur : nodes) mergedNodes.add(cur.raw);
+            int added = ManualNodes.appendNew(mergedNodes, candidates);
+            if (added == 0) {
                 error.setText(unsupported > 0 ? "节点不支持或无效" : "这些节点已经存在");
                 error.setVisibility(View.VISIBLE);
                 return;
             }
             StringBuilder sb = new StringBuilder();
-            for (ProxyConfig.Node cur : nodes) sb.append(cur.raw).append('\n');
-            for (String raw : additions) sb.append(raw).append('\n');
+            for (String raw : mergedNodes) sb.append(raw).append('\n');
             List<String> savedManualNow = getSavedManualNodes();
-            for (String raw : additions) {
-                if (!savedManualNow.contains(raw)) savedManualNow.add(raw);
-            }
+            ManualNodes.appendNew(savedManualNow, mergedNodes.subList(nodes.size(), mergedNodes.size()));
             saveSavedManualNodes(savedManualNow);
             String merged = sb.toString();
             boolean backupMode = prefs.getBoolean("backup_mode", false);
             prefs.edit().putString("nodes", merged).apply();
             setNodes(merged, false, backupMode);
-            statusView.setText("已手动添加 " + additions.size() + " 个节点"
+            statusView.setText("已手动添加 " + added + " 个节点"
                     + (unsupported > 0 ? "，忽略 " + unsupported + " 个不支持节点" : ""));
             dialog.dismiss();
         });
