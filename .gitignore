@@ -1,0 +1,6 @@
+build/
+*.idsig
+*.keystore
+xray.zip
+cron/classes/
+cron/bin/
