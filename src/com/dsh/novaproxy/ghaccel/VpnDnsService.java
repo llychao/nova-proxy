@@ -68,6 +68,13 @@ public class VpnDnsService extends VpnService {
         }
     };
 
+    public static String fetchGithubText(String url) {
+        VpnDnsService service = sInstance;
+        if (service == null || !service.running || !service.established
+                || !url.startsWith("https://raw.githubusercontent.com/")) return null;
+        return new NetUtils(service.pool).fetchText(service, url, 6000);
+    }
+
     public static boolean isRunning() {
         VpnDnsService service = sInstance;
         return service != null && service.established;

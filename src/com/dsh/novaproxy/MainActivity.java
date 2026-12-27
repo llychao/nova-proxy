@@ -70,26 +70,6 @@ public class MainActivity extends Activity {
     private static final int REQ_GH_VPN = 1002;
     private static final String PREF_CUSTOM_SUBS = "custom_subs";
     private static final String SPEED_TEST_URL = "https://www.gstatic.com/generate_204";
-    private static final String BACKUP_NODES_RAW =
-            "https://raw.githubusercontent.com/llychao/nova-proxy/main/assets/nodes.txt";
-    private static final String[] BACKUP_NODES_SOURCES = new String[]{
-            "https://ghproxy.net/" + BACKUP_NODES_RAW,
-            BACKUP_NODES_RAW,
-            "https://gh-proxy.com/" + BACKUP_NODES_RAW
-    };
-    private static final String BACKUP_CANDIDATES_RAW =
-            "https://raw.githubusercontent.com/llychao/nova-proxy/main/assets/candidates.txt";
-    private static final String[] BACKUP_CANDIDATES_SOURCES = new String[]{
-            "https://ghproxy.net/" + BACKUP_CANDIDATES_RAW,
-            BACKUP_CANDIDATES_RAW,
-            "https://gh-proxy.com/" + BACKUP_CANDIDATES_RAW
-    };
-    private static final String[][] PRESET_SUBS = {
-            {"Nova 每日 Top9 · 推荐", BACKUP_NODES_RAW},
-            {"Nova 候选池 · 适合本地测速", BACKUP_CANDIDATES_RAW},
-            {"OpenProxyList · 多协议", "https://raw.githubusercontent.com/roosterkid/openproxylist/main/V2RAY_BASE64.txt"},
-            {"V2RayAggregator · 大型合集", "https://raw.githubusercontent.com/mahdibland/V2RayAggregator/master/sub/sub_merge.txt"}
-    };
     private static final int SPEED_TEST_THREADS = 16;
     private static final int SPEED_TCP_TIMEOUT_MS = 900;
     private static final int SPEED_TOTAL_TIMEOUT_SEC = 18;
@@ -581,7 +561,7 @@ public class MainActivity extends Activity {
 
     private void loadSubOptions() {
         subOptions.clear();
-        for (String[] item : PRESET_SUBS) {
+        for (String[] item : SubFetcher.PRESET_SUBS) {
             subOptions.add(new SubOption(item[0], item[1]));
         }
         String saved = prefs.getString(PREF_CUSTOM_SUBS, "");
@@ -648,7 +628,7 @@ public class MainActivity extends Activity {
         input.setTextSize(13);
         input.setHint("https://…");
         loadSubOptions();
-        String saved = prefs.getString("sub_url", BACKUP_NODES_RAW);
+        String saved = prefs.getString("sub_url", SubFetcher.BACKUP_NODES_RAW);
         // Retired built-in presets are not part of the saved custom subscription list.
         int index = Math.max(0, findSubOption(saved));
         input.setText(subOptions.get(index).url);
@@ -869,8 +849,8 @@ public class MainActivity extends Activity {
         final int gen = nodeGeneration;
         statusView.setText("正在获取在线备选候选节点…");
         new Thread(() -> {
-            String fetched = fetchOnlineBackup(BACKUP_CANDIDATES_SOURCES);
-            if (fetched == null) fetched = fetchOnlineBackup(BACKUP_NODES_SOURCES);
+            String fetched = fetchOnlineBackup(SubFetcher.BACKUP_CANDIDATES_RAW);
+            if (fetched == null) fetched = fetchOnlineBackup(SubFetcher.BACKUP_NODES_RAW);
             final String online = fetched;
             runOnUiThread(() -> {
                 if (isFinishing() || isDestroyed()) return;
@@ -990,7 +970,7 @@ public class MainActivity extends Activity {
         final int gen = nodeGeneration;
         statusView.setText("正在获取远程 Top9…");
         new Thread(() -> {
-            String fetched = fetchOnlineBackup(BACKUP_NODES_SOURCES);
+            String fetched = fetchOnlineBackup(SubFetcher.BACKUP_NODES_RAW);
             runOnUiThread(() -> {
                 if (isFinishing()) return;
                 backupBtn.setEnabled(true);
@@ -1014,15 +994,22 @@ public class MainActivity extends Activity {
         }, "nova-remote-top9").start();
     }
 
-    private static String fetchOnlineBackup(String[] sources) {
-        for (String source : sources) {
-            try {
-                String body = SubFetcher.fetch(source);
-                if (body != null && !parseUsable(body).usable.isEmpty()) return body;
-            } catch (Throwable ignored) {
-            }
+    private static String fetchOnlineBackup(String url) {
+        try {
+            return fetchSubscription(url);
+        } catch (SubFetcher.Failure ignored) {
+            return null;
         }
-        return null;
+    }
+
+    private static String fetchSubscription(String url) throws SubFetcher.Failure {
+        return SubFetcher.fetch(url, ProxyVpnService.isRunning(), VpnDnsService.isRunning(),
+                (source, route) -> {
+                    if (route == SubFetcher.Route.ACCELERATED) {
+                        return VpnDnsService.fetchGithubText(source);
+                    }
+                    return SubFetcher.download(source, route);
+                });
     }
 
     private void loadBundledBackupNodes() {
@@ -1788,7 +1775,7 @@ public class MainActivity extends Activity {
         final int gen = ++nodeGeneration;
         new Thread(() -> {
             try {
-                final String decoded = SubFetcher.fetch(url);
+                final String decoded = fetchSubscription(url);
                 final boolean valid = decoded.contains("://");
                 final ParsedNodes parsed = valid ? parseUsable(decoded) : null;
                 runOnUiThread(() -> {
@@ -1809,7 +1796,8 @@ public class MainActivity extends Activity {
                     updateBtn.setEnabled(true);
                     updateBtn.setText("更新订阅");
                     if (isFinishing() || isDestroyed() || gen != nodeGeneration) return;
-                    statusView.setText("订阅更新失败，请检查网络或订阅地址");
+                    statusView.setText(t instanceof SubFetcher.Failure
+                            ? "订阅更新失败：" + t.getMessage() : "订阅解析失败，已保留当前列表");
                 });
             }
         }, "nova-sub-fetch").start();

@@ -271,6 +271,8 @@ public final class ProxyConfig {
         sb.append("],");
         sb.append("\"routing\":{\"domainStrategy\":\"AsIs\",\"rules\":[");
         if (gh) {
+            // Explicit local HTTP requests for subscriptions must not hit the TUN's GitHub bypass.
+            sb.append("{\"type\":\"field\",\"inboundTag\":[\"local-http\"],\"domain\":[\"full:raw.githubusercontent.com\"],\"outboundTag\":\"proxy\"},");
             sb.append("{\"type\":\"field\",\"port\":\"53\",\"outboundTag\":\"dns-out\"},");
             sb.append("{\"type\":\"field\",\"domain\":[");
             sb.append(githubDomains()).append("],\"outboundTag\":\"direct\"},");

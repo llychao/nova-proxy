@@ -109,7 +109,7 @@ final class NetUtils {
             int n;
             while ((n = is.read(buf)) > 0) {
                 baos.write(buf, 0, n);
-                if (baos.size() > 4 * 1024 * 1024) break;
+                if (baos.size() > 4 * 1024 * 1024) throw new Exception("响应过大");
             }
             try { sock.close(); } catch (Exception ignored) {}
             byte[] all = baos.toByteArray();
@@ -133,6 +133,11 @@ final class NetUtils {
                 String k = lines[i].substring(0, colon).trim().toLowerCase(Locale.US);
                 String v = lines[i].substring(colon + 1).trim();
                 if (k.equals("location")) r.location = v;
+                // This lightweight reader has no chunk decoder. Let the standard HTTP client retry.
+                if (r.status == 200 && (k.equals("transfer-encoding")
+                        || (k.equals("content-length") && Long.parseLong(v) != all.length - idx - 4))) {
+                    throw new Exception("需要标准 HTTP 客户端处理响应");
+                }
             }
             r.body = new String(all, idx + 4, all.length - (idx + 4), StandardCharsets.UTF_8);
             return r;

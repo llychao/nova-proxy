@@ -5,6 +5,7 @@
 ## 功能
 
 - 点击「更新订阅」打开弹窗。预设有 Nova 每日 Top9、Nova 候选池、OpenProxyList 和 V2RayAggregator 大型合集。也可输入自定义地址，成功更新后保存。取消或更新失败时保留原节点列表。
+- 内置公开订阅和在线备选优先使用已连接的 Nova 代理，单独开启 GitHub 加速时优先使用优选 IP。失败后尝试原地址、ghproxy.net 和 gh-proxy.com。第三方镜像可能有缓存。自定义订阅保持原有网络路径，不自动交给镜像。
 - 首页卡片区分未连接、仅 GitHub 加速、代理连接。代理连接时卡片显示实际使用的节点，列表中另选节点将在下次连接时生效。
 - 内置每日 Top9 的构建时快照，首次打开就能用。
 - 点“备选节点”可选择：① 直接拉取 `main/assets/nodes.txt` 的远程 Top9 立即使用；② 拉取 `candidates.txt` 后在手机本地真实测速选最快 9 个；③ 使用 APK 内置兜底节点。
@@ -46,7 +47,7 @@
 
 ## 安装与使用
 
-1. 安装 `NovaProxy-v1.0.32.apk`（仅 `arm64-v8a`，Android 7.0+）。
+1. 安装 `NovaProxy-v1.0.33.apk`（仅 `arm64-v8a`，Android 7.0+）。
 2. 首次打开会自动载入内置节点（备选节点已更新为最新实测可用节点）。
 3. 点「更新订阅」，在弹窗选择订阅源或输入 HTTP(S) 地址，点「确认更新」。成功后会替换当前列表，不会切换正在使用的节点。
 4. 选一个节点，点“连接”，系统弹出 VPN 授权时允许。
@@ -69,7 +70,7 @@
 ```bash
 cd nova-proxy
 bash build.sh
-# 产物: build/NovaProxy-v1.0.32.apk
+# 产物: build/NovaProxy-v1.0.33.apk
 ```
 
 依赖：`/root/android-sdk` 的 aapt / javac / d8 / zipalign / apksigner，`libs/v2ray-classes.jar` 与 `libs/libgojni.so`（来自 AndroidLibXrayLite v26.12.22 的 libv2ray.aar，Xray core 26.12.22）。
