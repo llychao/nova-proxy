@@ -33,7 +33,7 @@
 
 ## 安装与使用
 
-1. 安装 `NovaProxy-v1.0.27.apk`（仅 `arm64-v8a`，Android 7.0+）。
+1. 安装 `NovaProxy-v1.0.28.apk`（仅 `arm64-v8a`，Android 7.0+）。
 2. 首次打开会自动载入内置节点（备选节点已更新为最新实测可用节点）。
 3. 订阅地址下方可直接选预设源，也可手动输入自己的订阅地址（例如付费机场订阅），然后点“更新订阅”；手动地址会自动保存到下拉列表。
 4. 选一个节点，点“连接”，系统弹出 VPN 授权时允许。
@@ -56,7 +56,7 @@
 ```bash
 cd nova-proxy
 bash build.sh
-# 产物: build/NovaProxy-v1.0.27.apk
+# 产物: build/NovaProxy-v1.0.28.apk
 ```
 
 依赖：`/root/android-sdk` 的 aapt / javac / d8 / zipalign / apksigner，`libs/v2ray-classes.jar` 与 `libs/libgojni.so`（来自 AndroidLibXrayLite v26.12.22 的 libv2ray.aar，Xray core 26.12.22）。

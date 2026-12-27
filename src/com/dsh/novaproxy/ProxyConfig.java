@@ -5,9 +5,11 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -282,6 +284,23 @@ public final class ProxyConfig {
                 }
             }
             sb.append("],\"outboundTag\":\"direct\"},");
+            Set<String> ghIps = new LinkedHashSet<>();
+            for (List<String> ips : githubHosts.values()) {
+                if (ips == null) continue;
+                for (String ip : ips) {
+                    if (ip != null && ip.matches("\\d{1,3}(\\.\\d{1,3}){3}")) ghIps.add(ip);
+                }
+            }
+            if (!ghIps.isEmpty()) {
+                sb.append("{\"type\":\"field\",\"ip\":[");
+                boolean ipFirst = true;
+                for (String ip : ghIps) {
+                    if (!ipFirst) sb.append(',');
+                    sb.append(q(ip));
+                    ipFirst = false;
+                }
+                sb.append("],\"outboundTag\":\"direct\"},");
+            }
         }
         sb.append("{\"type\":\"field\",\"ip\":[\"10.0.0.0/8\",\"172.16.0.0/12\",\"192.168.0.0/16\",\"127.0.0.0/8\",\"169.254.0.0/16\"],\"outboundTag\":\"direct\"}]},");
         sb.append("\"dns\":{\"hosts\":{");
