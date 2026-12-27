@@ -1513,9 +1513,16 @@ public class MainActivity extends Activity {
         boolean proxy = ProxyVpnService.isRunning();
         boolean standalone = !proxy && VpnDnsService.isRunning();
         boolean active = proxy ? prefs.getBoolean("github_accel", false) : standalone;
-        githubAccelBtn.setEnabled(true);
-        githubAccelBtn.setAlpha(1f);
-        githubAccelBtn.setText(active ? "关闭加速" : "GitHub 加速");
+        if (connectBtn != null) {
+            connectBtn.setEnabled(!standalone);
+            connectBtn.setAlpha(standalone ? 0.4f : 1f);
+        }
+        boolean ghEnabled = !proxy;
+        githubAccelBtn.setEnabled(ghEnabled);
+        githubAccelBtn.setAlpha(ghEnabled ? 1f : 0.45f);
+        githubAccelBtn.setText(proxy
+                ? (prefs.getBoolean("github_accel", false) ? "加速中" : "GitHub 加速")
+                : (active ? "关闭加速" : "GitHub 加速"));
         if (active) {
             applyTile(githubAccelBtn, rounded(0xFF102E28, 0xFF235C4C, dp(16)), 0xFF7CF2C4, 0xFF7CF2C4);
         } else {
@@ -1531,17 +1538,7 @@ public class MainActivity extends Activity {
     }
 
     private void toggleGithubAccel() {
-        if (ProxyVpnService.isRunning()) {
-            boolean next = !prefs.getBoolean("github_accel", false);
-            prefs.edit().putBoolean("github_accel", next).apply();
-            updateGithubUi();
-            ProxyConfig.Node n = current();
-            if (n != null) {
-                statusView.setText(next ? "已开启 GitHub 加速，正在应用…" : "已关闭 GitHub 加速，正在应用…");
-                startProxy(n);
-            }
-            return;
-        }
+        if (ProxyVpnService.isRunning()) return;
         if (VpnDnsService.isRunning()) {
             stopService(new Intent(this, VpnDnsService.class));
             statusView.setText("正在停止 GitHub 加速…");
@@ -1557,6 +1554,10 @@ public class MainActivity extends Activity {
 
     private void startGithubAccel() {
         statusView.setText("正在启动 GitHub 加速…");
+        if (connectBtn != null) {
+            connectBtn.setEnabled(false);
+            connectBtn.setAlpha(0.4f);
+        }
         startService(new Intent(this, VpnDnsService.class));
         githubAccelBtn.postDelayed(() -> {
             updateGithubUi();
@@ -1631,6 +1632,7 @@ public class MainActivity extends Activity {
     }
 
     private void toggleProxy() {
+        if (VpnDnsService.isRunning()) return;
         if (ProxyVpnService.isRunning()) {
             startService(new Intent(this, ProxyVpnService.class).setAction(ProxyVpnService.ACTION_STOP));
             statusView.setText("正在断开…");
@@ -1659,6 +1661,10 @@ public class MainActivity extends Activity {
     private void startProxy(ProxyConfig.Node n) {
         statusView.setText("正在连接：" + n.label());
         connectBtn.setEnabled(false);
+        if (githubAccelBtn != null) {
+            githubAccelBtn.setEnabled(false);
+            githubAccelBtn.setAlpha(0.4f);
+        }
         Intent i = new Intent(this, ProxyVpnService.class)
                 .setAction(ProxyVpnService.ACTION_START)
                 .putExtra(ProxyVpnService.EXTRA_LINK, n.raw);

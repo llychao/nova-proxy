@@ -8,6 +8,9 @@ import android.content.Intent;
 import android.net.VpnService;
 import android.os.Build;
 import android.os.ParcelFileDescriptor;
+import android.system.Os;
+import android.system.OsConstants;
+import android.system.StructPollfd;
 
 import java.io.ByteArrayOutputStream;
 import java.io.FileInputStream;
@@ -38,6 +41,7 @@ public class VpnDnsService extends VpnService {
     private static final String[] UPSTREAMS = {"223.5.5.5", "119.29.29.29"};
 
     public static final String ACTION_STATE = "com.dsh.novaproxy.ghaccel.STATE";
+    public static final String ACTION_STOP = "com.dsh.novaproxy.ghaccel.STOP";
     public static final String EXTRA_RUNNING = "running";
     public static final String EXTRA_MESSAGE = "message";
     private static volatile VpnDnsService sInstance;
@@ -53,6 +57,7 @@ public class VpnDnsService extends VpnService {
     private volatile boolean running;
     private Thread tunnelThread;
     private ExecutorService dnsPool;
+    private boolean shutDownNotified;
 
     private static final ThreadFactory DAEMON = new ThreadFactory() {
         private final AtomicInteger n = new AtomicInteger(1);
@@ -128,7 +133,12 @@ public class VpnDnsService extends VpnService {
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
+        if (intent != null && ACTION_STOP.equals(intent.getAction())) {
+            shutdown();
+            return START_NOT_STICKY;
+        }
         if (running) return START_STICKY;
+        shutDownNotified = false;
         running = true;
         sRunning = true;
         sInstance = this;
@@ -173,7 +183,20 @@ public class VpnDnsService extends VpnService {
             tunOut = new FileOutputStream(vpnFd.getFileDescriptor());
             LogBus.log("VPN 已启动：仅接管 DNS，其他网站直连不受影响");
             byte[] buf = new byte[32767];
+            StructPollfd pfd = new StructPollfd();
+            pfd.fd = vpnFd.getFileDescriptor();
+            pfd.events = (short) OsConstants.POLLIN;
+            StructPollfd[] pfds = new StructPollfd[]{pfd};
             while (running) {
+                int ready;
+                try {
+                    ready = Os.poll(pfds, 250);
+                } catch (Exception e) {
+                    if (running) LogBus.log("隧道轮询异常: " + e.getMessage());
+                    break;
+                }
+                if (ready <= 0) continue;
+                if ((pfd.revents & (OsConstants.POLLERR | OsConstants.POLLHUP | OsConstants.POLLNVAL)) != 0) break;
                 int len;
                 try {
                     len = tunIn.read(buf);
@@ -426,15 +449,19 @@ public class VpnDnsService extends VpnService {
     }
 
     private synchronized void shutdown() {
+        boolean notify = !shutDownNotified;
+        shutDownNotified = true;
         running = false;
         sRunning = false;
-        try { if (tunIn != null) tunIn.close(); } catch (Exception ignored) {}
-        try { if (tunOut != null) tunOut.close(); } catch (Exception ignored) {}
-        try { if (vpnFd != null) vpnFd.close(); } catch (Exception ignored) {}
+        // 先关闭 VPN 接口本身，唤醒阻塞在隧道 read 上的线程；
+        // 此时再同步关闭 FileInputStream 可能等待读线程退出，导致 onDestroy 卡住。
+        ParcelFileDescriptor fd = vpnFd;
+        vpnFd = null;
+        try { if (fd != null) fd.close(); } catch (Exception ignored) {}
         if (dnsPool != null) dnsPool.shutdownNow();
         if (sInstance == this) sInstance = null;
         try { stopForeground(true); } catch (Exception ignored) {}
-        broadcastState(false, "GitHub 加速已停止");
+        if (notify) broadcastState(false, "GitHub 加速已停止");
         stopSelf();
     }
 
