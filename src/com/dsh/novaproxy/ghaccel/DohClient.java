@@ -74,13 +74,23 @@ final class DohClient {
         byte[] extra = new byte[0];
     }
 
-    private static final ConcurrentHashMap<String, CacheEntry> CACHE = new ConcurrentHashMap<>();
-    private static final ConcurrentHashMap<String, InFlight> INFLIGHT = new ConcurrentHashMap<>();
-    private static final ConcurrentHashMap<String, ExecutorService> SERVER_POOLS = new ConcurrentHashMap<>();
-    private static final ConcurrentHashMap<String, Conn> CONNS = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, CacheEntry> cache = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, InFlight> inFlight = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, ExecutorService> serverPools = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, Conn> connections = new ConcurrentHashMap<>();
     private static final AtomicInteger THREAD_ID = new AtomicInteger(1);
 
-    private DohClient() {}
+    private final SessionSockets sockets;
+    private boolean closed;
+
+    DohClient(SessionSockets sockets) { this.sockets = sockets; }
+
+    synchronized void close() {
+        closed = true;
+        for (ExecutorService executor : serverPools.values()) executor.shutdownNow();
+        for (InFlight flight : inFlight.values()) flight.future.cancel(true);
+        connections.clear();
+    }
 
     static List<Server> parseServers(String text) {
         List<Server> out = new ArrayList<>();
@@ -127,19 +137,19 @@ final class DohClient {
         return out.toByteArray();
     }
 
-    static List<String> resolve(Context c, String domain) {
+    List<String> resolve(Context c, String domain) {
         return resolve(domain, servers(c));
     }
 
-    static List<String> resolve(String domain, List<Server> servers) {
+    List<String> resolve(String domain, List<Server> servers) {
         if (servers == null || servers.isEmpty()) return Collections.emptyList();
         String key = cacheKey(domain, servers);
-        CacheEntry ce = CACHE.get(key);
+        CacheEntry ce = cache.get(key);
         if (ce != null && !ce.ips.isEmpty() && System.currentTimeMillis() - ce.at < CACHE_TTL_MS) {
             return ce.ips;
         }
         InFlight cur = new InFlight();
-        InFlight prev = INFLIGHT.putIfAbsent(key, cur);
+        InFlight prev = inFlight.putIfAbsent(key, cur);
         if (prev != null) {
             // 同一域名已有解析在途，直接等它的结果
             try {
@@ -151,13 +161,13 @@ final class DohClient {
         try {
             List<String> r = race(domain, servers);
             if (!r.isEmpty()) {
-                if (CACHE.size() > CACHE_MAX) CACHE.clear();
-                CACHE.put(key, new CacheEntry(Collections.unmodifiableList(r), System.currentTimeMillis()));
+                if (cache.size() > CACHE_MAX) cache.clear();
+                cache.put(key, new CacheEntry(Collections.unmodifiableList(r), System.currentTimeMillis()));
             }
             cur.future.complete(r);
             return r;
         } finally {
-            INFLIGHT.remove(key, cur);
+            inFlight.remove(key, cur);
         }
     }
 
@@ -170,7 +180,7 @@ final class DohClient {
     }
 
     /** 并发请求所有服务器，任一返回非空结果立即结束。 */
-    private static List<String> race(String domain, List<Server> servers) {
+    private List<String> race(String domain, List<Server> servers) {
         final Set<String> ips = new LinkedHashSet<>();
         final CompletableFuture<List<String>> first = new CompletableFuture<>();
         final AtomicInteger remaining = new AtomicInteger(servers.size());
@@ -210,24 +220,21 @@ final class DohClient {
         }
     }
 
-    private static ExecutorService serverPool(final Server s) {
+    private synchronized ExecutorService serverPool(final Server s) {
+        if (closed) throw new java.util.concurrent.RejectedExecutionException();
         final String key = s.host + "@" + s.ip + ":" + s.path;
-        ExecutorService ex = SERVER_POOLS.get(key);
+        ExecutorService ex = serverPools.get(key);
         if (ex != null) return ex;
         ExecutorService created = Executors.newSingleThreadExecutor(r -> {
             Thread t = new Thread(r, "doh-" + THREAD_ID.getAndIncrement());
             t.setDaemon(true);
             return t;
         });
-        ExecutorService prev = SERVER_POOLS.putIfAbsent(key, created);
-        if (prev != null) {
-            created.shutdownNow();
-            return prev;
-        }
+        serverPools.put(key, created);
         return created;
     }
 
-    private static List<String> queryServer(Server s, String domain, int qtype) throws Exception {
+    private List<String> queryServer(Server s, String domain, int qtype) throws Exception {
         byte[] q = buildQuery(domain, qtype);
         byte[] resp = post(s, q);
         if (resp.length < 12) return Collections.emptyList();
@@ -240,41 +247,46 @@ final class DohClient {
         return s.host + "@" + s.ip + ":" + s.path;
     }
 
-    private static Conn openConn(Server s) throws Exception {
-        Socket raw = new Socket();
-        VpnDnsService.protectSocket(raw);
-        raw.connect(new InetSocketAddress(s.ip, 443), 1500);
-        SSLSocket ssl = (SSLSocket) ((SSLSocketFactory) SSLSocketFactory.getDefault())
-                .createSocket(raw, s.host, 443, true);
-        SSLParameters p = ssl.getSSLParameters();
-        p.setEndpointIdentificationAlgorithm("HTTPS");
-        p.setServerNames(Collections.singletonList(new SNIHostName(s.host)));
-        ssl.setSSLParameters(p);
-        ssl.setSoTimeout(2000);
-        ssl.startHandshake();
-        Conn c = new Conn();
-        c.ssl = ssl;
-        c.in = ssl.getInputStream();
-        c.out = ssl.getOutputStream();
-        return c;
+    private Conn openConn(Server s) throws Exception {
+        Socket raw = sockets.connectSocket();
+        try {
+            VpnDnsService.protectSocket(raw);
+            raw.connect(new InetSocketAddress(s.ip, 443), 1500);
+            SSLSocket ssl = (SSLSocket) ((SSLSocketFactory) SSLSocketFactory.getDefault())
+                    .createSocket(raw, s.host, 443, true);
+            SSLParameters p = ssl.getSSLParameters();
+            p.setEndpointIdentificationAlgorithm("HTTPS");
+            p.setServerNames(Collections.singletonList(new SNIHostName(s.host)));
+            ssl.setSSLParameters(p);
+            ssl.setSoTimeout(2000);
+            ssl.startHandshake();
+            Conn c = new Conn();
+            c.ssl = ssl;
+            c.in = ssl.getInputStream();
+            c.out = ssl.getOutputStream();
+            return c;
+        } catch (Exception e) {
+            raw.close();
+            throw e;
+        }
     }
 
-    private static void closeConn(String key, Conn c) {
+    private void closeConn(String key, Conn c) {
         if (c != null) {
             try { c.ssl.close(); } catch (Exception ignored) {}
+            connections.remove(key, c);
         }
-        CONNS.remove(key, c);
     }
 
-    private static byte[] post(Server s, byte[] body) throws Exception {
+    private byte[] post(Server s, byte[] body) throws Exception {
         String key = connKey(s);
         Exception last = null;
         for (int attempt = 0; attempt < 2; attempt++) {
-            Conn c = CONNS.get(key);
+            Conn c = connections.get(key);
             try {
                 if (c == null) {
                     c = openConn(s);
-                    CONNS.put(key, c);
+                    connections.put(key, c);
                 }
                 return exchange(c, s, body);
             } catch (Exception e) {
@@ -285,7 +297,7 @@ final class DohClient {
         throw last != null ? last : new Exception("DoH 请求失败");
     }
 
-    private static byte[] exchange(Conn c, Server s, byte[] body) throws Exception {
+    private byte[] exchange(Conn c, Server s, byte[] body) throws Exception {
         String head = "POST " + s.path + " HTTP/1.1\r\n" +
                 "Host: " + s.host + "\r\n" +
                 "Content-Type: application/dns-message\r\n" +

@@ -18,6 +18,7 @@
   - 未连接 Nova 时，状态卡右下角「GitHub 加速」可独立开启仅 DNS 的 GitHub 加速 VPN（效果同 gh-accel），再点可停止；
   - 连接 Nova 后该按钮置灰，状态卡下方出现「GitHub 加速」开关：开启时 GitHub 相关域名走直连并使用 gh-accel 的 DoH 优选 IP，其他流量继续走代理节点；关闭时全部流量走代理节点；
   - 代理模式通过本机 DNS 服务动态读取与独立模式共用的 IP 池。缓存满 5 分钟后，下次查询触发后台重测，全部 TLS 探测失败时 30 秒后可重试。IP 更新无需重启 VPN，已有连接不会自动迁移。直连取决于 Xray 能否识别 GitHub 域名，无法识别的公网 IP 默认走代理。
+  - 每次手动连接 Nova 时自动开启 GitHub 加速。连接期间关闭开关只对本次连接生效，切换时沿用当前连接节点。独立加速等 VPN 接口关闭后才提示停止。
   - 切换开关会自动重启当前 VPN 使配置生效；两种 VPN 模式互斥，避免 Android 只允许一个 VpnService 导致冲突。
 
 
@@ -40,7 +41,7 @@
 
 ## 安装与使用
 
-1. 安装 `NovaProxy-v1.0.29.apk`（仅 `arm64-v8a`，Android 7.0+）。
+1. 安装 `NovaProxy-v1.0.30.apk`（仅 `arm64-v8a`，Android 7.0+）。
 2. 首次打开会自动载入内置节点（备选节点已更新为最新实测可用节点）。
 3. 订阅地址下方可直接选预设源，也可手动输入自己的订阅地址（例如付费机场订阅），然后点“更新订阅”；手动地址会自动保存到下拉列表。
 4. 选一个节点，点“连接”，系统弹出 VPN 授权时允许。
@@ -63,7 +64,7 @@
 ```bash
 cd nova-proxy
 bash build.sh
-# 产物: build/NovaProxy-v1.0.29.apk
+# 产物: build/NovaProxy-v1.0.30.apk
 ```
 
 依赖：`/root/android-sdk` 的 aapt / javac / d8 / zipalign / apksigner，`libs/v2ray-classes.jar` 与 `libs/libgojni.so`（来自 AndroidLibXrayLite v26.12.22 的 libv2ray.aar，Xray core 26.12.22）。

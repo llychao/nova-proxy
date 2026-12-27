@@ -39,6 +39,15 @@ public class ProxyVpnService extends VpnService {
     private CoreController controller;
     private Thread worker;
     private GithubDns githubDns;
+    private static volatile GithubDns activeDns;
+    private static volatile boolean starting;
+
+    public static boolean isStarting() { return starting; }
+
+    public static boolean isGithubActive() {
+        GithubDns dns = activeDns;
+        return running && dns != null && dns.isOpen();
+    }
 
     public static boolean isRunning() {
         return running;
@@ -103,7 +112,8 @@ public class ProxyVpnService extends VpnService {
             stopSelf();
             return START_NOT_STICKY;
         }
-        if (worker != null) stopCore();
+        if (worker != null) stopCore(false);
+        starting = true;
         activeLink = link;
         showNotification("正在启动…");
         worker = new Thread(() -> startCore(link), "nova-core-start");
@@ -151,7 +161,9 @@ public class ProxyVpnService extends VpnService {
                 initCoreEnvironment(this);
                 controller = Libv2ray.newCoreController(callback);
                 controller.startLoop(config, pfd.getFd());
+                activeDns = githubDns;
                 running = true;
+                starting = false;
                 showNotification("已连接 · " + n.label());
                 broadcast(true, "已连接：" + n.label());
                 Log.i(TAG, "started: " + n.label());
@@ -160,7 +172,7 @@ public class ProxyVpnService extends VpnService {
             synchronized (this) {
                 if (Thread.currentThread() != worker) return;
                 Log.e(TAG, "start failed", t);
-                stopCore();
+                stopCore(false);
                 broadcast(false, "启动失败：" + t.getMessage());
                 stopSelf();
             }
@@ -171,7 +183,11 @@ public class ProxyVpnService extends VpnService {
         return h != null && (h.contains(":") || h.matches("\\d{1,3}(\\.\\d{1,3}){3}"));
     }
 
-    private synchronized void stopCore() {
+    private void stopCore() { stopCore(true); }
+
+    private synchronized void stopCore(boolean notify) {
+        starting = false;
+        activeDns = null;
         worker = null;
         if (githubDns != null) {
             githubDns.close();
@@ -187,7 +203,7 @@ public class ProxyVpnService extends VpnService {
             try { tun.close(); } catch (Exception ignored) {}
             tun = null;
         }
-        broadcast(false, "已断开");
+        if (notify) broadcast(false, "已断开");
     }
 
     private void broadcast(boolean on, String msg) {
@@ -204,7 +220,7 @@ public class ProxyVpnService extends VpnService {
     }
 
     @Override public void onDestroy() {
-        stopCore();
+        stopCore(worker != null);
         stopForeground(true);
         super.onDestroy();
     }

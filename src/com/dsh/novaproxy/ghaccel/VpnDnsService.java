@@ -46,19 +46,18 @@ public class VpnDnsService extends VpnService {
     public static final String EXTRA_RUNNING = "running";
     public static final String EXTRA_MESSAGE = "message";
     private static volatile VpnDnsService sInstance;
-    private static volatile boolean sRunning;
+    private volatile boolean established;
+    private final IpPool pool = new IpPool();
     static final AtomicLong dnsTotal = new AtomicLong();
     static final AtomicLong dnsAccel = new AtomicLong();
     static final AtomicLong dnsForward = new AtomicLong();
     static final AtomicLong dnsFail = new AtomicLong();
 
-    private ParcelFileDescriptor vpnFd;
-    private FileInputStream tunIn;
-    private FileOutputStream tunOut;
+    private volatile FileOutputStream tunOut;
     private volatile boolean running;
-    private Thread tunnelThread;
+    private volatile Thread tunnelThread;
     private ExecutorService dnsPool;
-    private boolean shutDownNotified;
+
 
     private static final ThreadFactory DAEMON = new ThreadFactory() {
         private final AtomicInteger n = new AtomicInteger(1);
@@ -70,7 +69,14 @@ public class VpnDnsService extends VpnService {
     };
 
     public static boolean isRunning() {
-        return sRunning;
+        VpnDnsService service = sInstance;
+        return service != null && service.established;
+    }
+
+    public static boolean isBusy() {
+        VpnDnsService service = sInstance;
+        return service != null && service.tunnelThread != null
+                && (!service.running || !service.established);
     }
 
     static void protectSocket(Socket s) {
@@ -80,15 +86,9 @@ public class VpnDnsService extends VpnService {
         }
     }
 
-    /** 立即停止服务并通知界面；不依赖系统异步 stopService 的调度。 */
-    public static void stop(Context context) {
-        VpnDnsService inst = sInstance;
-        if (inst != null) {
-            inst.shutdown();
-        }
-        if (context != null) {
-            try { context.stopService(new Intent(context, VpnDnsService.class)); } catch (Exception ignored) {}
-        }
+    public static void stop() {
+        VpnDnsService service = sInstance;
+        if (service != null) service.shutdown();
     }
 
     static void protectSocket(DatagramSocket s) {
@@ -144,40 +144,37 @@ public class VpnDnsService extends VpnService {
     }
 
     @Override
-    public int onStartCommand(Intent intent, int flags, int startId) {
+    public synchronized int onStartCommand(Intent intent, int flags, int startId) {
         if (intent != null && ACTION_STOP.equals(intent.getAction())) {
             shutdown();
             return START_NOT_STICKY;
         }
-        if (running) return START_STICKY;
-        shutDownNotified = false;
+        if (tunnelThread != null || sInstance != this) return START_NOT_STICKY;
         running = true;
-        sRunning = true;
-        sInstance = this;
         dnsTotal.set(0);
         dnsAccel.set(0);
         dnsForward.set(0);
         dnsFail.set(0);
         startForeground(1, buildNotification());
-        broadcastState(true, "GitHub 加速已开启（仅 DNS）");
         dnsPool = Executors.newFixedThreadPool(8, DAEMON);
-        IpPool.INSTANCE.reloadConfig(this);
-        IpPool.INSTANCE.bootstrapAsync(this);
         tunnelThread = new Thread(this::runTunnel, "ghaccel-tun");
         tunnelThread.start();
-        return START_STICKY;
+        return START_NOT_STICKY;
     }
 
     private void runTunnel() {
+        ParcelFileDescriptor vpnFd = null;
+        String failure = null;
         try {
+            if (!running) return;
             Builder b = new Builder();
             b.setSession("GitHub DNS 加速");
             b.addAddress(VPN_ADDR, 30);
             b.addDnsServer(DNS_ADDR);
             b.addRoute(DNS_ADDR, 32);
             b.setMtu(1500);
-            b.setBlocking(true);
-            b.setMetered(false);
+            b.setBlocking(false);
+            if (Build.VERSION.SDK_INT >= 29) b.setMetered(false);
             try {
                 b.addDisallowedApplication(getPackageName());
             } catch (Exception ignored) {}
@@ -185,21 +182,24 @@ public class VpnDnsService extends VpnService {
             int flag = PendingIntent.FLAG_UPDATE_CURRENT;
             if (Build.VERSION.SDK_INT >= 23) flag |= PendingIntent.FLAG_IMMUTABLE;
             b.setConfigureIntent(PendingIntent.getActivity(this, 0, cfg, flag));
+            if (!running) return;
             vpnFd = b.establish();
-            if (vpnFd == null) {
-                LogBus.log("VPN 建立失败（未获得授权）");
-                shutdown();
-                return;
+            if (vpnFd == null) throw new IOException("VPN 未授权");
+            FileInputStream tunIn = new FileInputStream(vpnFd.getFileDescriptor());
+            synchronized (this) {
+                if (!running || sInstance != this) return;
+                tunOut = new FileOutputStream(vpnFd.getFileDescriptor());
+                pool.bootstrapAsync(this);
+                established = true;
+                broadcastState(true, "GitHub 加速已开启（仅 DNS）");
             }
-            tunIn = new FileInputStream(vpnFd.getFileDescriptor());
-            tunOut = new FileOutputStream(vpnFd.getFileDescriptor());
             LogBus.log("VPN 已启动：仅接管 DNS，其他网站直连不受影响");
             byte[] buf = new byte[32767];
             StructPollfd pfd = new StructPollfd();
             pfd.fd = vpnFd.getFileDescriptor();
             pfd.events = (short) OsConstants.POLLIN;
             StructPollfd[] pfds = new StructPollfd[]{pfd};
-            while (running) {
+            while (running && sInstance == this) {
                 int ready;
                 try {
                     ready = Os.poll(pfds, 250);
@@ -216,13 +216,34 @@ public class VpnDnsService extends VpnService {
                     if (running) LogBus.log("隧道读取结束: " + e.getMessage());
                     break;
                 }
-                if (len <= 0) continue;
+                if (len <= 0) break;
                 handlePacket(buf, len);
             }
         } catch (Exception e) {
-            if (running) LogBus.log("隧道异常: " + e);
+            if (running) failure = "GitHub 加速异常：" + e.getMessage();
         } finally {
+            if (running && failure == null) failure = "GitHub 加速隧道中断";
             shutdown();
+            pool.close();
+            // Only the tunnel owner releases the descriptor, even if stop raced establish().
+            if (vpnFd != null) {
+                try {
+                    java.io.FileDescriptor descriptor = vpnFd.getFileDescriptor();
+                    vpnFd.close();
+                    if (descriptor.valid()) failure = "VPN 接口仍有效，请检查系统 VPN 状态";
+                } catch (IOException e) {
+                    failure = "VPN 接口关闭异常，请检查系统 VPN 状态";
+                }
+            }
+            synchronized (this) {
+                established = false;
+                if (sInstance == this) {
+                    stopForeground(true);
+                    sInstance = null;
+                    stopSelf();
+                    broadcastState(false, failure == null ? "GitHub 加速已停止" : failure);
+                }
+            }
         }
     }
 
@@ -257,7 +278,7 @@ public class VpnDnsService extends VpnService {
             if (resp == null) return;
             byte[] pkt = buildUdpPacket(serverIp, serverPort, clientIp, clientPort, resp);
             FileOutputStream out = tunOut;
-            if (out == null) return;
+            if (!running || out == null) return;
             synchronized (out) {
                 out.write(pkt);
             }
@@ -276,9 +297,9 @@ public class VpnDnsService extends VpnService {
         if (qEnd > q.length) return null;
         int qtype = DohClient.u16(q, qEnd - 4);
         dnsTotal.incrementAndGet();
-        boolean target = IpPool.INSTANCE.isTarget(name);
+        boolean target = pool.isTarget(name);
         if (target && qtype == 1) {
-            List<String> ips = IpPool.INSTANCE.getIps(name, true);
+            List<String> ips = pool.getIps(name, true);
             if (ips == null || ips.isEmpty()) {
                 dnsFail.incrementAndGet();
                 LogBus.log("加速失败：" + name + " 暂无可用 IP");
@@ -305,7 +326,7 @@ public class VpnDnsService extends VpnService {
         for (String server : UPSTREAMS) {
             DatagramSocket ds = null;
             try {
-                ds = new DatagramSocket();
+                ds = pool.sockets.track(new DatagramSocket());
                 protectSocket(ds);
                 ds.setSoTimeout(2000);
                 InetAddress addr = InetAddress.getByName(server);
@@ -317,7 +338,8 @@ public class VpnDnsService extends VpnService {
             } catch (Exception ignored) {
             } finally {
                 if (ds != null) {
-                    try { ds.close(); } catch (Exception ignored) {}
+                    ds.close();
+                    pool.sockets.forget(ds);
                 }
             }
         }
@@ -461,21 +483,16 @@ public class VpnDnsService extends VpnService {
     }
 
     private synchronized void shutdown() {
-        boolean notify = !shutDownNotified;
-        shutDownNotified = true;
+        if (tunnelThread == null) {
+            if (sInstance == this) sInstance = null;
+            stopSelf();
+            return;
+        }
+        if (!running) return;
         running = false;
-        sRunning = false;
-        if (notify) broadcastState(false, "GitHub 加速已停止");
-        // 先关闭 VPN 接口本身，唤醒阻塞在隧道 read 上的线程；
-        // 此时再同步关闭 FileInputStream 可能等待读线程退出，导致 onDestroy 卡住。
-        ParcelFileDescriptor fd = vpnFd;
-        vpnFd = null;
-        try { if (fd != null) fd.close(); } catch (Exception ignored) {}
-        if (tunnelThread != null) tunnelThread.interrupt();
-        if (dnsPool != null) dnsPool.shutdownNow();
-        if (sInstance == this) sInstance = null;
-        try { stopForeground(true); } catch (Exception ignored) {}
-        stopSelf();
+        tunOut = null;
+        dnsPool.shutdownNow();
+        if (Thread.currentThread() != tunnelThread) tunnelThread.interrupt();
     }
 
     @Override

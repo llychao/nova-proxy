@@ -85,8 +85,19 @@ final class IpPool {
         }
     };
 
-    // 必须放在 DAEMON 之后：INSTANCE 构造时会创建线程池
-    static final IpPool INSTANCE = new IpPool();
+    final SessionSockets sockets = new SessionSockets();
+    private final DohClient doh = new DohClient(sockets);
+
+    void close() {
+        sockets.close();
+        doh.close();
+        bg.shutdownNow();
+        for (Runnable queued : resolvePool.shutdownNow()) {
+            if (queued instanceof Future<?>) ((Future<?>) queued).cancel(true);
+        }
+        subFetchPool.shutdownNow();
+        probePool.shutdownNow();
+    }
 
     private static final class State {
         final Object lock = new Object();
@@ -119,7 +130,7 @@ final class IpPool {
     private final ExecutorService subFetchPool = Executors.newFixedThreadPool(4, DAEMON);
     private final ExecutorService probePool = Executors.newFixedThreadPool(64, DAEMON);
 
-    private IpPool() {
+    IpPool() {
         parseHosts(SEED_HOSTS, seeds, null);
     }
 
@@ -268,7 +279,7 @@ final class IpPool {
             Map<String, List<String>> next = new HashMap<>();
             CompletionService<String> cs = new ExecutorCompletionService<>(subFetchPool);
             for (final String url : urls) {
-                cs.submit(() -> NetUtils.fetchText(c, url, SUB_FETCH_TIMEOUT_MS));
+                cs.submit(() -> new NetUtils(this).fetchText(c, url, SUB_FETCH_TIMEOUT_MS));
             }
             long deadline = System.currentTimeMillis() + SUB_FETCH_TIMEOUT_MS + 300;
             long firstOkAt = 0;
@@ -332,7 +343,7 @@ final class IpPool {
     void triggerAsync(final String host) {
         if (host == null || host.isEmpty()) return;
         if (resolving.putIfAbsent(host, Boolean.TRUE) != null) return;
-        bg.execute(() -> {
+        bg.submit(() -> {
             try {
                 resolveNow(host, true);
             } catch (Exception e) {
@@ -360,7 +371,7 @@ final class IpPool {
             addAll(cands, manual, host);
             Context c = appCtx;
             if (c != null) {
-                List<String> dohIps = DohClient.resolve(c, host);
+                List<String> dohIps = doh.resolve(c, host);
                 cands.addAll(dohIps);
             }
             // 订阅可能刚在后台刷新完成，合并一次
@@ -409,7 +420,10 @@ final class IpPool {
                     if (firstOkAt == 0) firstOkAt = System.currentTimeMillis();
                 }
             } catch (Exception e) {
-                if (e instanceof InterruptedException) Thread.currentThread().interrupt();
+                if (e instanceof InterruptedException) {
+                    Thread.currentThread().interrupt();
+                    break;
+                }
             }
         }
         for (Future<ProbeResult> f : fs) f.cancel(true);
@@ -425,8 +439,7 @@ final class IpPool {
 
     private ProbeResult probe(String ip, String host) {
         long t0 = System.nanoTime();
-        Socket s = new Socket();
-        try {
+        try (Socket s = sockets.connectSocket()) {
             VpnDnsService.protectSocket(s);
             s.connect(new InetSocketAddress(ip, 443), 700);
             s.setSoTimeout(700);
@@ -443,8 +456,6 @@ final class IpPool {
             return new ProbeResult(ip, ms);
         } catch (Exception e) {
             return new ProbeResult(ip, -1);
-        } finally {
-            try { s.close(); } catch (Exception ignored) {}
         }
     }
 
@@ -460,8 +471,8 @@ final class IpPool {
         addAll(cands, manual, host);
         addAll(cands, subscribed, host);
         addAll(cands, seeds, host);
-        cands.addAll(DohClient.resolve(c, host));
-        if (cands.isEmpty()) {
+        cands.addAll(doh.resolve(c, host));
+        if (cands.isEmpty() && !bg.isShutdown()) {
             // DoH 不可达时退回系统 DNS（本应用不在 VPN 内，走原网络 DNS）
             try {
                 for (InetAddress a : InetAddress.getAllByName(host)) {
@@ -478,7 +489,7 @@ final class IpPool {
 
     void bootstrapAsync(Context c) {
         reloadConfig(c);
-        bg.execute(() -> {
+        bg.submit(() -> {
             long t0 = System.currentTimeMillis();
             bg.submit(() -> {
                 try {
@@ -498,7 +509,8 @@ final class IpPool {
                 }));
             }
             for (Future<?> f : fs) {
-                try { f.get(); } catch (Exception ignored) {}
+                if (bg.isShutdown()) return;
+                try { f.get(); } catch (InterruptedException e) { return; } catch (Exception ignored) {}
             }
             LogBus.log("启动预热完成（" + PREFETCH.length + " 个常用域名，耗时 "
                     + (System.currentTimeMillis() - t0) + "ms）");
@@ -511,7 +523,7 @@ final class IpPool {
             LogBus.log("IP 池正在刷新中，请稍候…");
             return;
         }
-        bg.execute(() -> {
+        bg.submit(() -> {
             try {
                 long t0 = System.currentTimeMillis();
                 LogBus.log("开始强制刷新 IP 池…");
@@ -535,7 +547,8 @@ final class IpPool {
                     }));
                 }
                 for (Future<?> f : fs) {
-                    try { f.get(); } catch (Exception ignored) {}
+                    if (bg.isShutdown()) return;
+                    try { f.get(); } catch (InterruptedException e) { return; } catch (Exception ignored) {}
                 }
                 LogBus.log("IP 池刷新完成，共 " + states.size() + " 个域名，耗时 "
                         + (System.currentTimeMillis() - t0) + "ms");

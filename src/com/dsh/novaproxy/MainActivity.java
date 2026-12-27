@@ -119,6 +119,7 @@ public class MainActivity extends Activity {
     private LinearLayout githubSwitchCard;
     private Switch githubSwitch;
     private boolean githubSwitchSyncing;
+    private boolean vpnPending;
     private ListView listView;
     private NodeAdapter adapter;
     private final List<ProxyConfig.Node> nodes = new ArrayList<>();
@@ -135,10 +136,14 @@ public class MainActivity extends Activity {
             if (ProxyVpnService.ACTION_STATE.equals(action)) {
                 boolean on = intent.getBooleanExtra(ProxyVpnService.EXTRA_RUNNING, false);
                 String msg = intent.getStringExtra(ProxyVpnService.EXTRA_MESSAGE);
+                if (on != ProxyVpnService.isRunning()) return;
+                vpnPending = false;
                 updateRunning(on);
                 updateGithubUi();
                 if (msg != null && !msg.isEmpty()) statusView.setText(msg);
             } else if (VpnDnsService.ACTION_STATE.equals(action)) {
+                if (intent.getBooleanExtra(VpnDnsService.EXTRA_RUNNING, false) != VpnDnsService.isRunning()) return;
+                vpnPending = false;
                 String msg = intent.getStringExtra(VpnDnsService.EXTRA_MESSAGE);
                 updateGithubUi();
                 if (msg != null && !msg.isEmpty()) statusView.setText(msg);
@@ -427,23 +432,21 @@ public class MainActivity extends Activity {
         githubSwitchCard.addView(ghTextCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         githubSwitch = new Switch(this);
         githubSwitch.setShowText(false);
-        githubSwitch.setChecked(prefs.getBoolean("github_accel", false));
+        githubSwitch.setChecked(ProxyVpnService.isGithubActive());
         int[][] swStates = new int[][]{{android.R.attr.state_checked}, {}};
         githubSwitch.setThumbTintList(new ColorStateList(swStates, new int[]{C_CYAN, 0xFF6B7D93}));
         githubSwitch.setTrackTintList(new ColorStateList(swStates, new int[]{0x8863E0FA, 0xFF23364D}));
         githubSwitch.setOnCheckedChangeListener((buttonView, isChecked) -> {
             if (githubSwitchSyncing) return;
-            prefs.edit().putBoolean("github_accel", isChecked).apply();
-            updateGithubUi();
-            if (ProxyVpnService.isRunning()) {
-                ProxyConfig.Node cur = current();
-                if (cur != null) {
-                    statusView.setText(isChecked ? "已开启 GitHub 加速，正在应用…" : "已关闭 GitHub 加速，正在应用…");
-                    startProxy(cur);
-                }
-            } else {
-                statusView.setText(isChecked ? "GitHub 加速已开启（连接 Nova 后生效）" : "GitHub 加速已关闭");
+            String link = ProxyVpnService.getActiveLink();
+            ProxyConfig.Node active = link == null ? null : ProxyConfig.parseNode(link);
+            if (active == null || !ProxyVpnService.isRunning() || vpnBusy()) {
+                updateGithubUi();
+                return;
             }
+            prefs.edit().putBoolean("github_accel", isChecked).apply();
+            startProxy(active);
+            statusView.setText(isChecked ? "正在开启 GitHub 加速…" : "正在关闭 GitHub 加速…");
         });
         LinearLayout.LayoutParams swLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -1489,20 +1492,26 @@ public class MainActivity extends Activity {
         updateGithubUi();
     }
 
+    private boolean vpnBusy() {
+        return vpnPending || VpnDnsService.isBusy() || ProxyVpnService.isStarting();
+    }
+
     private void updateGithubUi() {
         if (githubAccelBtn == null || githubSwitchCard == null) return;
         boolean proxy = ProxyVpnService.isRunning();
         boolean standalone = !proxy && VpnDnsService.isRunning();
-        boolean active = proxy ? prefs.getBoolean("github_accel", false) : standalone;
+        boolean active = proxy ? ProxyVpnService.isGithubActive() : standalone;
+        boolean busy = vpnBusy();
+        githubSwitch.setEnabled(!busy);
         if (connectBtn != null) {
-            connectBtn.setEnabled(!standalone);
-            connectBtn.setAlpha(standalone ? 0.4f : 1f);
+            connectBtn.setEnabled(!standalone && !busy);
+            connectBtn.setAlpha(standalone || busy ? 0.4f : 1f);
         }
-        boolean ghEnabled = !proxy;
+        boolean ghEnabled = !proxy && !busy;
         githubAccelBtn.setEnabled(ghEnabled);
         githubAccelBtn.setAlpha(ghEnabled ? 1f : 0.45f);
         githubAccelBtn.setText(proxy
-                ? (prefs.getBoolean("github_accel", false) ? "加速中" : "GitHub 加速")
+                ? (active ? "加速中" : "GitHub 加速")
                 : (active ? "关闭加速" : "GitHub 加速"));
         if (active) {
             applyTile(githubAccelBtn, rounded(0xFF102E28, 0xFF235C4C, dp(16)), 0xFF7CF2C4, 0xFF7CF2C4);
@@ -1510,7 +1519,7 @@ public class MainActivity extends Activity {
             applyTile(githubAccelBtn, rounded(C_SURFACE_HI, C_BORDER, dp(16)), 0xFFB5C7DD, 0xFFAFC4DC);
         }
         githubSwitchCard.setVisibility(proxy ? View.VISIBLE : View.GONE);
-        boolean want = prefs.getBoolean("github_accel", false);
+        boolean want = proxy && active;
         if (githubSwitch.isChecked() != want) {
             githubSwitchSyncing = true;
             githubSwitch.setChecked(want);
@@ -1519,11 +1528,10 @@ public class MainActivity extends Activity {
     }
 
     private void toggleGithubAccel() {
-        if (ProxyVpnService.isRunning()) return;
+        if (vpnBusy() || ProxyVpnService.isRunning()) return;
         if (VpnDnsService.isRunning()) {
             statusView.setText("正在停止 GitHub 加速…");
-            VpnDnsService.stop(this);
-            statusView.setText("GitHub 加速已停止");
+            VpnDnsService.stop();
             updateGithubUi();
             return;
         }
@@ -1537,21 +1545,19 @@ public class MainActivity extends Activity {
 
     private void startGithubAccel() {
         statusView.setText("正在启动 GitHub 加速…");
-        if (connectBtn != null) {
-            connectBtn.setEnabled(false);
-            connectBtn.setAlpha(0.4f);
-        }
-        startService(new Intent(this, VpnDnsService.class));
-        githubAccelBtn.postDelayed(() -> {
+        requestVpn(new Intent(this, VpnDnsService.class));
+    }
+
+    private void requestVpn(Intent intent) {
+        vpnPending = true;
+        updateGithubUi();
+        try {
+            if (startService(intent) == null) throw new IllegalStateException();
+        } catch (RuntimeException e) {
+            vpnPending = false;
             updateGithubUi();
-            if (statusView != null) {
-                if (VpnDnsService.isRunning()) {
-                    statusView.setText("GitHub 加速已开启（仅接管 DNS，其他网站直连）");
-                } else if (!ProxyVpnService.isRunning()) {
-                    statusView.setText("未连接");
-                }
-            }
-        }, 700);
+            statusView.setText("无法启动 VPN 服务");
+        }
     }
 
     private void testConnection() {
@@ -1617,11 +1623,10 @@ public class MainActivity extends Activity {
     }
 
     private void toggleProxy() {
-        if (VpnDnsService.isRunning()) return;
+        if (vpnBusy() || VpnDnsService.isRunning()) return;
         if (ProxyVpnService.isRunning()) {
-            startService(new Intent(this, ProxyVpnService.class).setAction(ProxyVpnService.ACTION_STOP));
             statusView.setText("正在断开…");
-            updateRunning(false);
+            requestVpn(new Intent(this, ProxyVpnService.class).setAction(ProxyVpnService.ACTION_STOP));
             return;
         }
         final ProxyConfig.Node n;
@@ -1631,10 +1636,8 @@ public class MainActivity extends Activity {
             return;
         }
         n = cur;
+        // Every manual connection starts accelerated. In-session restarts bypass this policy.
         prefs.edit().putBoolean("github_accel", true).apply();
-        if (VpnDnsService.isRunning()) {
-            stopService(new Intent(this, VpnDnsService.class));
-        }
         Intent prepare = VpnService.prepare(this);
         if (prepare != null) {
             startActivityForResult(prepare, REQ_VPN);
@@ -1645,16 +1648,10 @@ public class MainActivity extends Activity {
 
     private void startProxy(ProxyConfig.Node n) {
         statusView.setText("正在连接：" + n.label());
-        connectBtn.setEnabled(false);
-        if (githubAccelBtn != null) {
-            githubAccelBtn.setEnabled(false);
-            githubAccelBtn.setAlpha(0.4f);
-        }
         Intent i = new Intent(this, ProxyVpnService.class)
                 .setAction(ProxyVpnService.ACTION_START)
                 .putExtra(ProxyVpnService.EXTRA_LINK, n.raw);
-        startService(i);
-        connectBtn.postDelayed(() -> connectBtn.setEnabled(true), 2500);
+        requestVpn(i);
     }
 
     @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
@@ -1719,6 +1716,7 @@ public class MainActivity extends Activity {
             else registerReceiver(stateReceiver, f);
             receiverRegistered = true;
         }
+        vpnPending = false;
         updateRunning(ProxyVpnService.isRunning());
         updateGithubUi();
         updateInfo();

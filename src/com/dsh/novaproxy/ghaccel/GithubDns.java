@@ -20,19 +20,28 @@ public final class GithubDns implements Closeable {
 
     private final DatagramSocket socket;
     private final Lookup lookup;
+    private final IpPool pool = new IpPool();
     private final ThreadPoolExecutor workers = new ThreadPoolExecutor(4, 4, 0,
             TimeUnit.SECONDS, new ArrayBlockingQueue<>(32), new ThreadPoolExecutor.DiscardPolicy());
 
     public static GithubDns start(Context context) throws IOException {
-        IpPool.INSTANCE.bootstrapAsync(context);
-        return new GithubDns(host -> IpPool.INSTANCE.getIps(host, true));
+        GithubDns dns = new GithubDns(null);
+        try {
+            dns.pool.bootstrapAsync(context);
+            return dns;
+        } catch (RuntimeException e) {
+            dns.close();
+            throw e;
+        }
     }
 
     GithubDns(Lookup lookup) throws IOException {
-        this.lookup = lookup;
+        this.lookup = lookup != null ? lookup : host -> pool.getIps(host, true);
         socket = new DatagramSocket(0, InetAddress.getByName("127.0.0.1"));
         new Thread(this::receive, "nova-github-dns").start();
     }
+
+    public boolean isOpen() { return !socket.isClosed(); }
 
     public int port() {
         return socket.getLocalPort();
@@ -45,7 +54,7 @@ public final class GithubDns implements Closeable {
             try {
                 socket.receive(packet);
                 byte[] query = Arrays.copyOf(buffer, packet.getLength());
-                workers.execute(() -> answer(query, packet));
+                workers.submit(() -> answer(query, packet));
             } catch (IOException e) {
                 close();
             }
@@ -57,7 +66,7 @@ public final class GithubDns implements Closeable {
         int end = DohClient.skipName(query, 12) + 4;
         if (end > query.length || DohClient.u16(query, end - 2) != 1) return;
         String host = DohClient.readName(query, 12);
-        if (!IpPool.INSTANCE.isTarget(host)) return;
+        if (!pool.isTarget(host)) return;
         byte[] response;
         if (DohClient.u16(query, end - 4) == 1) {
             List<String> ips = lookup.addresses(host);
@@ -76,5 +85,6 @@ public final class GithubDns implements Closeable {
     @Override public void close() {
         socket.close();
         workers.shutdownNow();
+        pool.close();
     }
 }

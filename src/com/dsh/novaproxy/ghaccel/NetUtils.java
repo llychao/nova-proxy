@@ -20,7 +20,8 @@ import javax.net.ssl.SSLSocketFactory;
 
 /** 轻量 HTTPS/HTTP 拉取：先 DoH 解析并直连 IP + SNI，避免依赖被污染的系统 DNS。 */
 final class NetUtils {
-    private NetUtils() {}
+    private final IpPool pool;
+    NetUtils(IpPool pool) { this.pool = pool; }
 
     static final class Resp {
         int status;
@@ -28,11 +29,11 @@ final class NetUtils {
         String body;
     }
 
-    static String fetchText(Context c, String url) {
+    String fetchText(Context c, String url) {
         return fetchText(c, url, 8000);
     }
 
-    static String fetchText(Context c, String url, long timeoutMs) {
+    String fetchText(Context c, String url, long timeoutMs) {
         try {
             long deadline = System.currentTimeMillis() + timeoutMs;
             Resp r = fetch(c, url, 0, deadline);
@@ -43,7 +44,7 @@ final class NetUtils {
         }
     }
 
-    private static Resp fetch(Context c, String url, int depth, long deadline) throws Exception {
+    private Resp fetch(Context c, String url, int depth, long deadline) throws Exception {
         if (depth > 4) throw new Exception("重定向过多");
         long left = deadline - System.currentTimeMillis();
         if (left <= 0) throw new Exception("拉取超时");
@@ -53,7 +54,7 @@ final class NetUtils {
         int port = u.getPort() > 0 ? u.getPort() : (tls ? 443 : 80);
         String path = u.getFile();
         if (path == null || path.isEmpty()) path = "/";
-        List<String> ips = IpPool.INSTANCE.hostCandidates(c, host);
+        List<String> ips = pool.hostCandidates(c, host);
         if (ips.isEmpty()) throw new Exception("无法解析 " + host);
         Exception last = null;
         int tries = Math.min(ips.size(), 3);
@@ -75,9 +76,9 @@ final class NetUtils {
         throw last != null ? last : new Exception("连接失败");
     }
 
-    private static Resp request(String ip, String host, int port, boolean tls, String path, long timeoutMs) throws Exception {
+    private Resp request(String ip, String host, int port, boolean tls, String path, long timeoutMs) throws Exception {
         int timeout = (int) Math.max(200, Math.min(4000, timeoutMs));
-        Socket raw = new Socket();
+        Socket raw = pool.sockets.connectSocket();
         VpnDnsService.protectSocket(raw);
         try {
             raw.connect(new InetSocketAddress(ip, port), timeout);
