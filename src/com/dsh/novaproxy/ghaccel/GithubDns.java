@@ -19,6 +19,7 @@ public final class GithubDns implements Closeable {
     }
 
     private final DatagramSocket socket;
+    private final Thread receiver;
     private final Lookup lookup;
     private final IpPool pool = new IpPool();
     private final ThreadPoolExecutor workers = new ThreadPoolExecutor(4, 4, 0,
@@ -38,7 +39,8 @@ public final class GithubDns implements Closeable {
     GithubDns(Lookup lookup) throws IOException {
         this.lookup = lookup != null ? lookup : host -> pool.getIps(host, true);
         socket = new DatagramSocket(0, InetAddress.getByName("127.0.0.1"));
-        new Thread(this::receive, "nova-github-dns").start();
+        receiver = new Thread(this::receive, "nova-github-dns");
+        receiver.start();
     }
 
     public boolean isOpen() { return !socket.isClosed(); }
@@ -56,7 +58,8 @@ public final class GithubDns implements Closeable {
                 byte[] query = Arrays.copyOf(buffer, packet.getLength());
                 workers.submit(() -> answer(query, packet));
             } catch (IOException e) {
-                close();
+                if (!socket.isClosed()) close();
+                return;
             }
         }
     }
@@ -86,5 +89,13 @@ public final class GithubDns implements Closeable {
         socket.close();
         workers.shutdownNow();
         pool.close();
+        // A blocked receive can retain the OS port until the reader exits.
+        if (Thread.currentThread() != receiver) {
+            try {
+                receiver.join(500);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        }
     }
 }
