@@ -20,6 +20,7 @@
 - 仓库：`https://github.com/llychao/nova-proxy`
 - `main`：App 源码与说明。
 - `cron-nodes`：每日自动筛选节点的专用分支，GitHub Actions 每天北京时间 04:00 拉取公开订阅、TCP 预检并用 Xray 真实测速，把最快的 9 个节点写入 `nodes.txt`、`nodes-meta.json` 并自动提交。
+- GitHub Actions 的定时任务只从默认分支 `main` 中的 workflow 触发；任务会 checkout `cron-nodes`、运行筛选并把结果提交回 `cron-nodes`。
 - **请勿删除 `cron-nodes` 分支**（也不要改名），否则每日自动更新和 App 的“更新备选”按钮都会失效；如必须删除，请同步修改 `.github/workflows/update-nodes.yml` 和 App 中的 `BACKUP_NODES_RAW` 地址。
 - App 在线更新地址：`https://raw.githubusercontent.com/llychao/nova-proxy/cron-nodes/nodes.txt`（App 内带 ghproxy 镜像兜底）。
 
