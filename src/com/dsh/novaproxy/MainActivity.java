@@ -65,14 +65,14 @@ public class MainActivity extends Activity {
     private static final String DEFAULT_SUB = "https://api.github.com/repos/free-nodes/v2rayfree/contents/sub?ref=main";
     private static final String SPEED_TEST_URL = "https://www.gstatic.com/generate_204";
     private static final String BACKUP_NODES_RAW =
-            "https://raw.githubusercontent.com/llychao/nova-proxy/cron-nodes/nodes.txt";
+            "https://raw.githubusercontent.com/llychao/nova-proxy/main/assets/nodes.txt";
     private static final String[] BACKUP_NODES_SOURCES = new String[]{
             "https://ghproxy.net/" + BACKUP_NODES_RAW,
             BACKUP_NODES_RAW,
             "https://gh-proxy.com/" + BACKUP_NODES_RAW
     };
     private static final String BACKUP_CANDIDATES_RAW =
-            "https://raw.githubusercontent.com/llychao/nova-proxy/cron-nodes/candidates.txt";
+            "https://raw.githubusercontent.com/llychao/nova-proxy/main/assets/candidates.txt";
     private static final String[] BACKUP_CANDIDATES_SOURCES = new String[]{
             "https://ghproxy.net/" + BACKUP_CANDIDATES_RAW,
             BACKUP_CANDIDATES_RAW,

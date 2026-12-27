@@ -2,9 +2,11 @@
 """Fetch free share links, test each with Xray, and publish the fastest 9 nodes."""
 import base64
 import concurrent.futures
+import datetime
 import json
 import os
 import re
+import shutil
 import socket
 import subprocess
 import sys
@@ -14,6 +16,9 @@ import urllib.request
 
 XRAY = os.environ.get("XRAY_BIN", "cron/bin/xray")
 TEST_URL = "https://www.gstatic.com/generate_204"
+OUTPUT_DIR = "assets"
+HISTORY_DIR = "nodes-history"
+BJ = datetime.timezone(datetime.timedelta(hours=8))
 SOURCES = {
     "v2free": "https://raw.githubusercontent.com/free-nodes/v2rayfree/main/sub",
     "aiboboxx": "https://raw.githubusercontent.com/aiboboxx/v2rayfree/main/v2",
@@ -26,6 +31,31 @@ SOURCES = {
     "eternity": "https://raw.githubusercontent.com/mahdibland/V2RayAggregator/master/Eternity.txt",
 }
 PREFIXES = ["", "https://ghproxy.net/", "https://gh-proxy.com/"]
+
+
+def backup_previous_nodes():
+    """Move the previous daily snapshot into nodes-history and keep latest 3."""
+    current = os.path.join(OUTPUT_DIR, "nodes.txt")
+    if not os.path.isfile(current) or os.path.getsize(current) == 0:
+        return
+    old_date = None
+    try:
+        with open(os.path.join(OUTPUT_DIR, "nodes-meta.json"), encoding="utf-8") as f:
+            meta = json.load(f)
+        dt = datetime.datetime.strptime(meta["updated_at"], "%Y-%m-%dT%H:%M:%SZ")
+        dt = dt.replace(tzinfo=datetime.timezone.utc).astimezone(BJ)
+        old_date = dt.strftime("%Y%m%d")
+    except Exception:
+        old_date = (datetime.datetime.now(BJ) - datetime.timedelta(days=1)).strftime("%Y%m%d")
+    os.makedirs(HISTORY_DIR, exist_ok=True)
+    # Same-day manual runs overwrite the same dated backup; never add suffixes.
+    shutil.copyfile(current, os.path.join(HISTORY_DIR, f"nodes{old_date}.txt"))
+    backups = sorted(
+        name for name in os.listdir(HISTORY_DIR)
+        if re.fullmatch(r"nodes\d{8}\.txt", name)
+    )
+    for name in backups[:-3]:
+        os.remove(os.path.join(HISTORY_DIR, name))
 
 
 def decode_body(text):
@@ -145,6 +175,8 @@ def real_test(item):
 
 
 def main():
+    os.makedirs(OUTPUT_DIR, exist_ok=True)
+    backup_previous_nodes()
     seen = set()
     lines = []
     for name, items, where in concurrent.futures.ThreadPoolExecutor(max_workers=len(SOURCES)).map(fetch_source, SOURCES.items()):
@@ -210,10 +242,10 @@ def main():
             if len(candidates) >= 150:
                 break
 
-    with open("nodes.txt", "w", encoding="utf-8") as f:
+    with open(os.path.join(OUTPUT_DIR, "nodes.txt"), "w", encoding="utf-8") as f:
         for item in picked:
             f.write(item["raw"].strip() + "\n")
-    with open("candidates.txt", "w", encoding="utf-8") as f:
+    with open(os.path.join(OUTPUT_DIR, "candidates.txt"), "w", encoding="utf-8") as f:
         for item in candidates:
             f.write(item["raw"].strip() + "\n")
     meta = {
@@ -227,7 +259,7 @@ def main():
             "protocol": item.get("protocol", ""), "latency_ms": item["ms"],
         } for item in picked],
     }
-    with open("nodes-meta.json", "w", encoding="utf-8") as f:
+    with open(os.path.join(OUTPUT_DIR, "nodes-meta.json"), "w", encoding="utf-8") as f:
         json.dump(meta, f, ensure_ascii=False, indent=2)
         f.write("\n")
     print(f"picked {len(picked)} nodes; candidates {len(candidates)}; best {picked[0]['ms']} ms", flush=True)
