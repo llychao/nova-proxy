@@ -5,11 +5,9 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -255,13 +253,13 @@ public final class ProxyConfig {
     }
 
     public static String toXrayConfig(Node n) {
-        return toXrayConfig(n, null);
+        return toXrayConfig(n, 0);
     }
 
-    public static String toXrayConfig(Node n, Map<String, List<String>> githubHosts) {
+    public static String toXrayConfig(Node n, int githubDnsPort) {
         if (n == null || !n.supported) throw new IllegalArgumentException("不支持的节点");
         if (n.host.isEmpty() || n.port <= 0) throw new IllegalArgumentException("节点地址无效");
-        final boolean gh = githubHosts != null && !githubHosts.isEmpty();
+        final boolean gh = githubDnsPort > 0;
         StringBuilder sb = new StringBuilder();
         sb.append("{\"log\":{\"loglevel\":\"warning\"},");
         sb.append("\"inbounds\":[{\"tag\":\"tun\",\"protocol\":\"tun\",\"settings\":{\"name\":\"xray0\",\"MTU\":1500,\"userLevel\":8},\"sniffing\":{\"enabled\":true,\"destOverride\":[\"http\",\"tls\",\"quic\"],\"routeOnly\":true}},");
@@ -275,58 +273,24 @@ public final class ProxyConfig {
         if (gh) {
             sb.append("{\"type\":\"field\",\"port\":\"53\",\"outboundTag\":\"dns-out\"},");
             sb.append("{\"type\":\"field\",\"domain\":[");
-            boolean first = true;
-            for (String suffix : new String[]{"github.com", "githubusercontent.com", "githubassets.com", "github.io", "github.dev", "ghcr.io", "github.blog", "githubcopilot.com"}) {
-                for (String d : new String[]{"full:" + suffix, "domain:" + suffix}) {
-                    if (!first) sb.append(',');
-                    sb.append(q(d));
-                    first = false;
-                }
-            }
-            sb.append("],\"outboundTag\":\"direct\"},");
-            Set<String> ghIps = new LinkedHashSet<>();
-            for (List<String> ips : githubHosts.values()) {
-                if (ips == null) continue;
-                for (String ip : ips) {
-                    if (ip != null && ip.matches("\\d{1,3}(\\.\\d{1,3}){3}")) ghIps.add(ip);
-                }
-            }
-            if (!ghIps.isEmpty()) {
-                sb.append("{\"type\":\"field\",\"ip\":[");
-                boolean ipFirst = true;
-                for (String ip : ghIps) {
-                    if (!ipFirst) sb.append(',');
-                    sb.append(q(ip));
-                    ipFirst = false;
-                }
-                sb.append("],\"outboundTag\":\"direct\"},");
-            }
+            sb.append(githubDomains()).append("],\"outboundTag\":\"direct\"},");
         }
         sb.append("{\"type\":\"field\",\"ip\":[\"10.0.0.0/8\",\"172.16.0.0/12\",\"192.168.0.0/16\",\"127.0.0.0/8\",\"169.254.0.0/16\"],\"outboundTag\":\"direct\"}]},");
-        sb.append("\"dns\":{\"hosts\":{");
+        sb.append("\"dns\":{\"servers\":[");
         if (gh) {
-            boolean first = true;
-            for (Map.Entry<String, List<String>> e : githubHosts.entrySet()) {
-                String host = e.getKey();
-                if (host == null || host.isEmpty() || e.getValue() == null) continue;
-                List<String> ips = new ArrayList<>();
-                for (String ip : e.getValue()) {
-                    if (ip != null && ip.matches("\\d{1,3}(\\.\\d{1,3}){3}")) ips.add(ip);
-                    if (ips.size() >= 4) break;
-                }
-                if (ips.isEmpty()) continue;
-                if (!first) sb.append(',');
-                sb.append(q(host.toLowerCase(Locale.ROOT))).append(':');
-                sb.append(jsonArray(String.join(",", ips)));
-                first = false;
-            }
-        }
-        sb.append("},\"servers\":[");
-        if (gh) {
+            sb.append("{\"address\":\"127.0.0.1\",\"port\":").append(githubDnsPort)
+                    .append(",\"skipFallback\":true,\"disableCache\":true,\"domains\":[")
+                    .append(githubDomains()).append("]},");
             sb.append("\"https://dns.alidns.com/dns-query\",\"https://doh.pub/dns-query\"");
         }
         sb.append("],\"queryStrategy\":\"UseIPv4\"}}");
         return sb.toString();
+    }
+
+    private static String githubDomains() {
+        return "\"domain:github.com\",\"domain:githubusercontent.com\",\"domain:githubassets.com\","
+                + "\"domain:github.io\",\"domain:github.dev\",\"domain:ghcr.io\","
+                + "\"domain:github.blog\",\"domain:githubcopilot.com\"";
     }
 
     /** Xray core URL test config: no inbound/TUN, only the proxy outbound and direct/block fallbacks. */

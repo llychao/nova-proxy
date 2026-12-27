@@ -17,6 +17,7 @@
 - GitHub 加速（内置 gh-accel 能力）：
   - 未连接 Nova 时，状态卡右下角「GitHub 加速」可独立开启仅 DNS 的 GitHub 加速 VPN（效果同 gh-accel），再点可停止；
   - 连接 Nova 后该按钮置灰，状态卡下方出现「GitHub 加速」开关：开启时 GitHub 相关域名走直连并使用 gh-accel 的 DoH 优选 IP，其他流量继续走代理节点；关闭时全部流量走代理节点；
+  - 代理模式通过本机 DNS 服务动态读取与独立模式共用的 IP 池。缓存满 5 分钟后，下次查询触发后台重测，全部 TLS 探测失败时 30 秒后可重试。IP 更新无需重启 VPN，已有连接不会自动迁移。直连取决于 Xray 能否识别 GitHub 域名，无法识别的公网 IP 默认走代理。
   - 切换开关会自动重启当前 VPN 使配置生效；两种 VPN 模式互斥，避免 Android 只允许一个 VpnService 导致冲突。
 
 

@@ -12,7 +12,6 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -93,7 +92,7 @@ final class IpPool {
         final Object lock = new Object();
         volatile List<String> ips = Collections.emptyList();
         volatile List<String> raw = Collections.emptyList();
-        volatile long updatedAt = 0;
+        volatile long expiresAt;
     }
 
     private static final class ProbeResult {
@@ -322,7 +321,7 @@ final class IpPool {
         State st = states.get(host);
         long now = System.currentTimeMillis();
         if (st != null && !st.ips.isEmpty()) {
-            if (now - st.updatedAt >= STATE_TTL_MS) triggerAsync(host);
+            if (now >= st.expiresAt) triggerAsync(host);
             return st.ips;
         }
         if (syncAllowed) return resolveNow(host, false);
@@ -353,10 +352,10 @@ final class IpPool {
             if (prev != null) st = prev;
         }
         long now = System.currentTimeMillis();
-        if (!force && now - st.updatedAt < STATE_TTL_MS && !st.ips.isEmpty()) return st.ips;
+        if (!force && now < st.expiresAt) return st.ips;
         synchronized (st.lock) {
             now = System.currentTimeMillis();
-            if (!force && now - st.updatedAt < STATE_TTL_MS && !st.ips.isEmpty()) return st.ips;
+            if (!force && now < st.expiresAt) return st.ips;
             Set<String> cands = new LinkedHashSet<>();
             addAll(cands, manual, host);
             Context c = appCtx;
@@ -369,13 +368,13 @@ final class IpPool {
             addAll(cands, seeds, host);
             List<String> raw = new ArrayList<>(cands);
             List<String> best = probeAll(raw, host);
-            if (best.isEmpty()) best = raw;
+            // Never promote failed TLS probes. Retry negative results after 30 seconds.
             st.raw = raw;
             st.ips = Collections.unmodifiableList(best);
-            st.updatedAt = System.currentTimeMillis();
+            st.expiresAt = System.currentTimeMillis() + (best.isEmpty() ? 30_000L : STATE_TTL_MS);
             if (!raw.isEmpty()) {
                 LogBus.log("优选 " + host + " → " + best.size() + "/" + raw.size() + " 个 IP 可用"
-                        + (best.isEmpty() ? "（TLS 探测均失败，仍返回候选）" : "（首选 " + best.get(0) + "）")
+                        + (best.isEmpty() ? "（TLS 探测均失败，30 秒后重试）" : "（首选 " + best.get(0) + "）")
                         + " 耗时 " + (System.currentTimeMillis() - startedAt) + "ms");
             }
             return st.ips;
@@ -544,33 +543,6 @@ final class IpPool {
                 refreshing.set(false);
             }
         });
-    }
-
-    boolean allReady(String... hosts) {
-        for (String h : hosts) {
-            State st = states.get(h);
-            if (st == null || st.ips.isEmpty()) return false;
-        }
-        return true;
-    }
-
-    Map<String, List<String>> exportHosts() {
-        Map<String, List<String>> out = new LinkedHashMap<>();
-        Set<String> hosts = new LinkedHashSet<>(Arrays.asList(PREFETCH));
-        hosts.addAll(states.keySet());
-        for (String host : hosts) {
-            State st = states.get(host);
-            if (st != null && !st.ips.isEmpty()) {
-                out.put(host, new ArrayList<>(st.ips));
-                continue;
-            }
-            Set<String> cands = new LinkedHashSet<>();
-            addAll(cands, manual, host);
-            addAll(cands, subscribed, host);
-            addAll(cands, seeds, host);
-            if (!cands.isEmpty()) out.put(host, new ArrayList<>(cands));
-        }
-        return out;
     }
 
     String stats() {

@@ -16,8 +16,6 @@ import android.util.Log;
 import java.net.Inet4Address;
 import java.net.InetAddress;
 import java.nio.charset.StandardCharsets;
-import java.util.List;
-import java.util.Map;
 import com.dsh.novaproxy.ghaccel.GithubDns;
 
 import go.Seq;
@@ -40,6 +38,7 @@ public class ProxyVpnService extends VpnService {
     private ParcelFileDescriptor tun;
     private CoreController controller;
     private Thread worker;
+    private GithubDns githubDns;
 
     public static boolean isRunning() {
         return running;
@@ -93,7 +92,7 @@ public class ProxyVpnService extends VpnService {
         startForeground(1, b.build());
     }
 
-    @Override public int onStartCommand(Intent intent, int flags, int startId) {
+    @Override public synchronized int onStartCommand(Intent intent, int flags, int startId) {
         if (intent == null || ACTION_STOP.equals(intent.getAction())) {
             stopCore();
             stopSelf();
@@ -104,11 +103,9 @@ public class ProxyVpnService extends VpnService {
             stopSelf();
             return START_NOT_STICKY;
         }
+        if (worker != null) stopCore();
         activeLink = link;
         showNotification("正在启动…");
-        if (worker != null && worker.isAlive()) {
-            stopCore();
-        }
         worker = new Thread(() -> startCore(link), "nova-core-start");
         worker.start();
         return START_NOT_STICKY;
@@ -129,16 +126,13 @@ public class ProxyVpnService extends VpnService {
                 }
             }
             boolean githubAccel = getSharedPreferences("nova", MODE_PRIVATE).getBoolean("github_accel", false);
-            String config;
-            if (githubAccel) {
-                GithubDns.warmup(this);
-                Map<String, List<String>> hosts = GithubDns.snapshot(3600);
-                Log.i(TAG, "github dns hosts: " + hosts.keySet());
-                config = ProxyConfig.toXrayConfig(n, hosts);
-            } else {
-                config = ProxyConfig.toXrayConfig(n);
+            int dnsPort;
+            synchronized (this) {
+                if (Thread.currentThread() != worker) return;
+                if (githubAccel) githubDns = GithubDns.start(this);
+                dnsPort = githubAccel ? githubDns.port() : 0;
             }
-            Log.i(TAG, "config: " + config);
+            String config = ProxyConfig.toXrayConfig(n, dnsPort);
 
             Builder b = new Builder();
             b.setSession("Nova 代理");
@@ -148,22 +142,28 @@ public class ProxyVpnService extends VpnService {
             b.addDnsServer("1.1.1.1");
             b.addDnsServer("8.8.8.8");
             try { b.addDisallowedApplication(getPackageName()); } catch (Exception ignored) {}
-            ParcelFileDescriptor pfd = b.establish();
-            if (pfd == null) throw new Exception("VPN 建立失败（未授权或系统拒绝）");
-            tun = pfd;
+            synchronized (this) {
+                if (Thread.currentThread() != worker) return;
+                ParcelFileDescriptor pfd = b.establish();
+                if (pfd == null) throw new Exception("VPN 建立失败（未授权或系统拒绝）");
+                tun = pfd;
 
-            initCoreEnvironment(this);
-            controller = Libv2ray.newCoreController(callback);
-            controller.startLoop(config, pfd.getFd());
-            running = true;
-            showNotification("已连接 · " + n.label());
-            broadcast(true, "已连接：" + n.label());
-            Log.i(TAG, "started: " + n.label());
+                initCoreEnvironment(this);
+                controller = Libv2ray.newCoreController(callback);
+                controller.startLoop(config, pfd.getFd());
+                running = true;
+                showNotification("已连接 · " + n.label());
+                broadcast(true, "已连接：" + n.label());
+                Log.i(TAG, "started: " + n.label());
+            }
         } catch (Throwable t) {
-            Log.e(TAG, "start failed", t);
-            stopCore();
-            broadcast(false, "启动失败：" + t.getMessage());
-            stopSelf();
+            synchronized (this) {
+                if (Thread.currentThread() != worker) return;
+                Log.e(TAG, "start failed", t);
+                stopCore();
+                broadcast(false, "启动失败：" + t.getMessage());
+                stopSelf();
+            }
         }
     }
 
@@ -171,7 +171,12 @@ public class ProxyVpnService extends VpnService {
         return h != null && (h.contains(":") || h.matches("\\d{1,3}(\\.\\d{1,3}){3}"));
     }
 
-    private void stopCore() {
+    private synchronized void stopCore() {
+        worker = null;
+        if (githubDns != null) {
+            githubDns.close();
+            githubDns = null;
+        }
         running = false;
         activeLink = null;
         if (controller != null) {

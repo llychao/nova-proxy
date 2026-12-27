@@ -340,15 +340,15 @@ public class VpnDnsService extends VpnService {
         return out;
     }
 
-    private static byte[] buildEmptyResponse(byte[] q, int qEnd) {
+    static byte[] buildEmptyResponse(byte[] q, int qEnd) {
         return buildHeader(q, qEnd, respFlags(q), 0);
     }
 
-    private static byte[] buildErrorResponse(byte[] q, int qEnd, int rcode) {
+    static byte[] buildErrorResponse(byte[] q, int qEnd, int rcode) {
         return buildHeader(q, qEnd, respFlags(q) | (rcode & 0x0f), 0);
     }
 
-    private static byte[] buildAddressResponse(byte[] q, int qEnd, List<String> ips) {
+    static byte[] buildAddressResponse(byte[] q, int qEnd, List<String> ips) {
         java.util.ArrayList<byte[]> addrs = new java.util.ArrayList<>();
         for (String s : ips) {
             if (addrs.size() >= 4) break;
