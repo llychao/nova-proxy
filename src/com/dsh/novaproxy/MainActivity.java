@@ -1579,6 +1579,38 @@ public class MainActivity extends Activity {
         }
     }
 
+    private void deleteNode(String raw) {
+        int index = -1;
+        for (int i = 0; i < nodes.size(); i++) {
+            if (nodes.get(i).raw.equals(raw)) {
+                index = i;
+                break;
+            }
+        }
+        if (index < 0) return;
+        nodes.remove(index);
+        boolean wasManual = false;
+        List<String> manual = getSavedManualNodes();
+        if (manual.remove(raw)) {
+            saveSavedManualNodes(manual);
+            wasManual = true;
+        }
+        StringBuilder sb = new StringBuilder();
+        for (ProxyConfig.Node cur : nodes) sb.append(cur.raw).append('\n');
+        boolean backupMode = prefs.getBoolean("backup_mode", false);
+        if (raw.equals(selectedRaw)) {
+            if (nodes.isEmpty()) selectedRaw = "";
+            else selectedRaw = nodes.get(Math.min(index, nodes.size() - 1)).raw;
+            prefs.edit().putString("selected", selectedRaw).apply();
+        }
+        prefs.edit().putString("nodes", sb.toString()).apply();
+        adapter.notifyDataSetChanged();
+        nodeCountView.setText(nodes.size() + " 个");
+        updateInfo();
+        updateRunning(ProxyVpnService.isRunning());
+        statusView.setText("已删除节点" + (wasManual ? "，并同步移除手动保存节点" : ""));
+    }
+
     private static final class NodeHolder {
         View row;
         ColorDrawable rowBg;
@@ -1586,6 +1618,7 @@ public class MainActivity extends Activity {
         TextView name;
         TextView meta;
         TextView chip;
+        TextView delete;
     }
 
     private class NodeAdapter extends BaseAdapter {
@@ -1649,6 +1682,19 @@ public class MainActivity extends Activity {
                 chipLp.setMargins(dp(8), 0, 0, 0);
                 row.addView(h.chip, chipLp);
 
+                h.delete = new TextView(MainActivity.this);
+                h.delete.setText("×");
+                h.delete.setTextSize(16);
+                h.delete.setTextColor(C_ROSE);
+                h.delete.setGravity(Gravity.CENTER);
+                h.delete.setIncludeFontPadding(false);
+                h.delete.setContentDescription("删除节点");
+                h.delete.setBackground(new RippleDrawable(ColorStateList.valueOf(0x44FF8092),
+                        rounded(0xFF2A1B26, 0xFF5A2E3D, dp(8)), null));
+                LinearLayout.LayoutParams delLp = new LinearLayout.LayoutParams(dp(28), dp(28));
+                delLp.setMargins(dp(8), 0, 0, 0);
+                row.addView(h.delete, delLp);
+
                 row.setLayoutParams(new AbsListView.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
                 row.setTag(h);
@@ -1662,6 +1708,7 @@ public class MainActivity extends Activity {
             h.name.setTextColor(selected ? C_TEXT : 0xFFC8D7E8);
             h.meta.setText(n.meta());
             h.chip.setText(n.protoUpper());
+            h.delete.setOnClickListener(v -> deleteNode(n.raw));
             return convertView;
         }
     }
