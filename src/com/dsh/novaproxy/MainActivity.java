@@ -1731,6 +1731,133 @@ public class MainActivity extends Activity {
                 return;
             }
         }
+        ProxyConfig.Node target = null;
+        for (ProxyConfig.Node cur : nodes) {
+            if (cur.raw.equals(raw)) { target = cur; break; }
+        }
+        if (target == null) return;
+        showDeleteConfirmDialog(target);
+    }
+
+    private void showDeleteConfirmDialog(ProxyConfig.Node target) {
+        final Dialog dialog = new Dialog(this);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(20), dp(18), dp(20), dp(16));
+        box.setBackground(rounded(0xFF101A27, 0xFF2B425E, dp(24)));
+        box.setClipToOutline(true);
+
+        LinearLayout titleRow = new LinearLayout(this);
+        titleRow.setOrientation(LinearLayout.HORIZONTAL);
+        titleRow.setGravity(Gravity.CENTER_VERTICAL);
+        TextView badge = new TextView(this);
+        badge.setText("×");
+        badge.setTextSize(20);
+        badge.setTextColor(C_ROSE);
+        badge.setGravity(Gravity.CENTER);
+        badge.setIncludeFontPadding(false);
+        badge.setBackground(rounded(0xFF2A1B26, 0xFF5A2E3D, dp(12)));
+        titleRow.addView(badge, new LinearLayout.LayoutParams(dp(40), dp(40)));
+        LinearLayout titleCol = new LinearLayout(this);
+        titleCol.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams titleColLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        titleColLp.setMargins(dp(12), 0, 0, 0);
+        TextView title = new TextView(this);
+        title.setText("删除节点");
+        title.setTextSize(17);
+        title.setTextColor(C_TEXT);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        title.setIncludeFontPadding(false);
+        titleCol.addView(title);
+        TextView subtitle = new TextView(this);
+        subtitle.setText("确认后将从当前列表移除");
+        subtitle.setTextSize(10.5f);
+        subtitle.setTextColor(C_MUTED);
+        LinearLayout.LayoutParams subLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        subLp.setMargins(0, dp(4), 0, 0);
+        titleCol.addView(subtitle, subLp);
+        titleRow.addView(titleCol, titleColLp);
+        box.addView(titleRow);
+
+        LinearLayout infoBox = new LinearLayout(this);
+        infoBox.setOrientation(LinearLayout.VERTICAL);
+        infoBox.setPadding(dp(13), dp(10), dp(13), dp(10));
+        infoBox.setBackground(rounded(0xFF0B141F, 0xFF243A54, dp(14)));
+        LinearLayout.LayoutParams infoLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        infoLp.setMargins(0, dp(14), 0, 0);
+        TextView nodeName = new TextView(this);
+        nodeName.setText(target.label());
+        nodeName.setTextSize(12.5f);
+        nodeName.setTextColor(C_TEXT);
+        nodeName.setTypeface(Typeface.DEFAULT_BOLD);
+        nodeName.setMaxLines(2);
+        nodeName.setEllipsize(TextUtils.TruncateAt.END);
+        infoBox.addView(nodeName);
+        TextView nodeMeta = new TextView(this);
+        nodeMeta.setText(target.meta());
+        nodeMeta.setTextSize(9.5f);
+        nodeMeta.setTextColor(C_MUTED);
+        nodeMeta.setSingleLine(true);
+        nodeMeta.setEllipsize(TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams metaLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        metaLp.setMargins(0, dp(3), 0, 0);
+        infoBox.addView(nodeMeta, metaLp);
+        box.addView(infoBox, infoLp);
+
+        boolean savedManual = getSavedManualNodes().contains(target.raw);
+        TextView msg = new TextView(this);
+        msg.setText(savedManual
+                ? "确定删除这个节点吗？它也在手动节点库中，会一并移除。"
+                : "确定删除这个节点吗？删除后可通过“更新订阅”重新获取。");
+        msg.setTextSize(11f);
+        msg.setTextColor(0xFFA9BCD2);
+        msg.setLineSpacing(0, 1.15f);
+        LinearLayout.LayoutParams msgLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        msgLp.setMargins(0, dp(12), 0, 0);
+        box.addView(msg, msgLp);
+
+        LinearLayout buttons = new LinearLayout(this);
+        buttons.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams buttonsLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        buttonsLp.setMargins(0, dp(16), 0, 0);
+        TextView cancel = new TextView(this);
+        cancel.setText("取消");
+        cancel.setTextSize(13);
+        cancel.setTextColor(0xFFB5C7DD);
+        cancel.setGravity(Gravity.CENTER);
+        cancel.setPadding(0, dp(11), 0, dp(11));
+        cancel.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33FFFFFF), rounded(C_SURFACE_HI, C_BORDER, dp(14)), null));
+        cancel.setOnClickListener(v -> dialog.dismiss());
+        LinearLayout.LayoutParams cancelLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        cancelLp.setMargins(0, 0, dp(4), 0);
+        buttons.addView(cancel, cancelLp);
+        TextView confirm = new TextView(this);
+        confirm.setText("删除");
+        confirm.setTextSize(13);
+        confirm.setTextColor(C_ROSE);
+        confirm.setTypeface(Typeface.DEFAULT_BOLD);
+        confirm.setGravity(Gravity.CENTER);
+        confirm.setPadding(0, dp(11), 0, dp(11));
+        confirm.setBackground(new RippleDrawable(ColorStateList.valueOf(0x55FF8092), rounded(0xFF2A1720, 0xFF5A303A, dp(14)), null));
+        confirm.setOnClickListener(v -> { dialog.dismiss(); doDeleteNode(target.raw); });
+        LinearLayout.LayoutParams confirmLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        confirmLp.setMargins(dp(4), 0, 0, 0);
+        buttons.addView(confirm, confirmLp);
+        box.addView(buttons, buttonsLp);
+
+        dialog.setContentView(box);
+        dialog.show();
+    }
+
+    private void doDeleteNode(String raw) {
+        if (ProxyVpnService.isRunning()) {
+            String active = ProxyVpnService.getActiveLink();
+            if (raw.equals(active) || (active == null && raw.equals(selectedRaw))) {
+                statusView.setText("当前已连接的节点不能删除，请先断开连接");
+                return;
+            }
+        }
         int index = -1;
         for (int i = 0; i < nodes.size(); i++) {
             if (nodes.get(i).raw.equals(raw)) {
