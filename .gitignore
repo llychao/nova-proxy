@@ -4,3 +4,4 @@ build/
 xray.zip
 cron/classes/
 cron/bin/
+cron/__pycache__/

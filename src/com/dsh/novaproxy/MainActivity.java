@@ -71,6 +71,13 @@ public class MainActivity extends Activity {
             BACKUP_NODES_RAW,
             "https://gh-proxy.com/" + BACKUP_NODES_RAW
     };
+    private static final String BACKUP_CANDIDATES_RAW =
+            "https://raw.githubusercontent.com/llychao/nova-proxy/cron-nodes/candidates.txt";
+    private static final String[] BACKUP_CANDIDATES_SOURCES = new String[]{
+            "https://ghproxy.net/" + BACKUP_CANDIDATES_RAW,
+            BACKUP_CANDIDATES_RAW,
+            "https://gh-proxy.com/" + BACKUP_CANDIDATES_RAW
+    };
     private static final int SPEED_TEST_THREADS = 16;
     private static final int SPEED_TCP_TIMEOUT_MS = 450;
     private static final int SPEED_TOTAL_TIMEOUT_SEC = 18;
@@ -524,37 +531,49 @@ public class MainActivity extends Activity {
     }
 
     private void loadBackupNodes() {
+        if (speedTesting) {
+            statusView.setText("正在测速中，请稍候");
+            return;
+        }
         backupBtn.setEnabled(false);
         backupBtn.setAlpha(0.5f);
-        statusView.setText("正在更新备选节点…");
+        statusView.setText("正在获取在线备选候选节点…");
         new Thread(() -> {
-            String fetched = null;
-            for (String source : BACKUP_NODES_SOURCES) {
-                try {
-                    String body = SubFetcher.fetch(source);
-                    ParsedNodes parsed = parseUsable(body);
-                    if (!parsed.usable.isEmpty()) {
-                        fetched = body;
-                        break;
-                    }
-                } catch (Throwable ignored) {
-                }
-            }
+            String fetched = fetchOnlineBackup(BACKUP_CANDIDATES_SOURCES);
+            if (fetched == null) fetched = fetchOnlineBackup(BACKUP_NODES_SOURCES);
             final String online = fetched;
             runOnUiThread(() -> {
                 if (isFinishing()) return;
+                if (online != null && !online.trim().isEmpty()) {
+                    ParsedNodes parsed = parseUsable(online);
+                    if (!parsed.usable.isEmpty()) {
+                        statusView.setText("已获取 " + parsed.usable.size() + " 个候选节点，正在本地测速筛选…");
+                        startBackupLocalTest(parsed.usable);
+                        return;
+                    }
+                }
                 backupBtn.setEnabled(true);
                 backupBtn.setAlpha(1f);
                 if (online != null && !online.trim().isEmpty()) {
-                    prefs.edit().putString("nodes", online).putBoolean("backup_mode", true).apply();
-                    setNodes(online, false, true);
-                    statusView.setText("备选节点已更新（在线）：可用 " + nodes.size() + " 个");
+                    loadBundledBackupNodes();
+                    statusView.setText("在线节点格式无效，已载入内置备选节点");
                 } else {
                     loadBundledBackupNodes();
                     statusView.setText("在线更新失败，已载入内置备选节点");
                 }
             });
         }, "nova-backup-update").start();
+    }
+
+    private static String fetchOnlineBackup(String[] sources) {
+        for (String source : sources) {
+            try {
+                String body = SubFetcher.fetch(source);
+                if (body != null && !parseUsable(body).usable.isEmpty()) return body;
+            } catch (Throwable ignored) {
+            }
+        }
+        return null;
     }
 
     private void loadBundledBackupNodes() {
@@ -580,11 +599,24 @@ public class MainActivity extends Activity {
             statusView.setText("没有节点，请先更新订阅或加载备选节点");
             return;
         }
+        runSpeedTest(snapshot, false);
+    }
+
+    private void startBackupLocalTest(List<ProxyConfig.Node> snapshot) {
+        if (speedTesting || snapshot == null || snapshot.isEmpty()) return;
+        runSpeedTest(new ArrayList<>(snapshot), true);
+    }
+
+    private void runSpeedTest(final List<ProxyConfig.Node> snapshot, final boolean forBackup) {
         speedTesting = true;
         speedBtn.setEnabled(false);
         speedBtn.setAlpha(0.5f);
         speedBtn.setText("测速中…");
-        statusView.setText("正在测试节点真实延迟…");
+        if (forBackup) {
+            backupBtn.setEnabled(false);
+            backupBtn.setAlpha(0.5f);
+        }
+        statusView.setText(forBackup ? "正在本地测速筛选备选节点…" : "正在测试节点真实延迟…");
         final Map<String, Integer> results = Collections.synchronizedMap(new HashMap<String, Integer>());
         new Thread(() -> {
             try {
@@ -621,7 +653,10 @@ public class MainActivity extends Activity {
             }
             pool.shutdownNow();
             final boolean timedOut = !finished;
-            runOnUiThread(() -> finishSpeedTest(results, timedOut));
+            runOnUiThread(() -> {
+                if (forBackup) finishBackupSpeedTest(results, timedOut, snapshot);
+                else finishSpeedTest(results, timedOut);
+            });
         }, "nova-speed").start();
     }
 
@@ -699,6 +734,49 @@ public class MainActivity extends Activity {
                     + (timedOut ? " · 部分节点超时" : "")
                     + (ProxyVpnService.isRunning() ? "（重连后生效）" : ""));
         }
+    }
+
+    private void finishBackupSpeedTest(Map<String, Integer> results, boolean timedOut,
+                                       List<ProxyConfig.Node> snapshot) {
+        if (isFinishing()) return;
+        speedTesting = false;
+        speedBtn.setEnabled(true);
+        speedBtn.setAlpha(1f);
+        speedBtn.setText("自动测速");
+        backupBtn.setEnabled(true);
+        backupBtn.setAlpha(1f);
+        List<ProxyConfig.Node> working = new ArrayList<>();
+        for (ProxyConfig.Node n : snapshot) {
+            Integer ms = results.get(n.raw);
+            if (ms != null && ms >= 0) {
+                n.setLatency(ms);
+                working.add(n);
+            }
+        }
+        if (working.isEmpty()) {
+            loadBundledBackupNodes();
+            statusView.setText("在线候选节点在本地全部不可达，已回退内置备选节点"
+                    + (timedOut ? "（部分测试超时）" : ""));
+            return;
+        }
+        Collections.sort(working, (a, b) -> Integer.compare(a.latencyMs, b.latencyMs));
+        if (working.size() > 9) working = new ArrayList<>(working.subList(0, 9));
+        StringBuilder sb = new StringBuilder();
+        for (ProxyConfig.Node n : working) sb.append(n.raw).append('\n');
+        String text = sb.toString();
+        selectedRaw = working.get(0).raw;
+        prefs.edit().putString("nodes", text)
+                .putBoolean("backup_mode", true)
+                .putString("selected", selectedRaw).apply();
+        setNodes(text, false, true);
+        for (int i = 0; i < working.size() && i < nodes.size(); i++) {
+            nodes.get(i).setLatency(working.get(i).latencyMs);
+        }
+        adapter.notifyDataSetChanged();
+        updateInfo();
+        statusView.setText("备选节点已更新：本地实测可用 " + working.size()
+                + " 个，最快 " + working.get(0).latencyMs + " ms"
+                + (timedOut ? "（部分候选超时）" : ""));
     }
 
     private void showAddNodeDialog() {

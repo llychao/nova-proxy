@@ -179,14 +179,49 @@ def main():
     if not picked:
         print("No working nodes; keeping previous nodes.txt", file=sys.stderr)
         sys.exit(1)
+
+    # Larger, diversified candidate pool: the GitHub runner network is not the
+    # user's mobile network, so the App re-tests these locally and keeps the
+    # fastest reachable 9. Limit 2 nodes per IPv4 /16 to avoid one subnet.
+    candidates = []
+    seen_candidates = set()
+    subnet_count = {}
+    for item in results:
+        endpoint = f"{item['host']}:{item['port']}"
+        if endpoint in seen_candidates:
+            continue
+        host = item["host"]
+        parts = host.split(".")
+        subnet = ".".join(parts[:2]) if len(parts) == 4 and all(x.isdigit() for x in parts) else host
+        if subnet_count.get(subnet, 0) >= 2:
+            continue
+        seen_candidates.add(endpoint)
+        subnet_count[subnet] = subnet_count.get(subnet, 0) + 1
+        candidates.append(item)
+        if len(candidates) >= 150:
+            break
+    if len(candidates) < 150:
+        for item in results:
+            endpoint = f"{item['host']}:{item['port']}"
+            if endpoint in seen_candidates:
+                continue
+            seen_candidates.add(endpoint)
+            candidates.append(item)
+            if len(candidates) >= 150:
+                break
+
     with open("nodes.txt", "w", encoding="utf-8") as f:
         for item in picked:
+            f.write(item["raw"].strip() + "\n")
+    with open("candidates.txt", "w", encoding="utf-8") as f:
+        for item in candidates:
             f.write(item["raw"].strip() + "\n")
     meta = {
         "updated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "test_url": TEST_URL,
         "tested": len(opened),
         "working": len(results),
+        "candidate_count": len(candidates),
         "picked": [{
             "name": item["name"], "host": item["host"], "port": item["port"],
             "protocol": item.get("protocol", ""), "latency_ms": item["ms"],
@@ -195,7 +230,7 @@ def main():
     with open("nodes-meta.json", "w", encoding="utf-8") as f:
         json.dump(meta, f, ensure_ascii=False, indent=2)
         f.write("\n")
-    print(f"picked {len(picked)} nodes; best {picked[0]['ms']} ms", flush=True)
+    print(f"picked {len(picked)} nodes; candidates {len(candidates)}; best {picked[0]['ms']} ms", flush=True)
 
 
 if __name__ == "__main__":
