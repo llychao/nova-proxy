@@ -6,7 +6,7 @@
 
 - 导入订阅：默认用 GitHub API 读取 `free-nodes/v2rayfree` 的 `sub`（避免 raw.githubusercontent 被阻断），也支持直接粘贴普通订阅链接（base64 或明文节点）。
 - 内置一份 v2rayfree 节点快照，首次打开就能用。
-- 点“更新备选”从 `main/assets` 拉取每日工作流产出的候选节点池（约 240 个），再在手机本地用 Xray 真实测速，自动保留本地可用的最快 9 个；若在线或本地全部不可用，回退到 APK 内置备选节点。
+- 点“备选节点”可选择：① 直接拉取 `main/assets/nodes.txt` 的远程 Top9 立即使用；② 拉取 `candidates.txt` 后在手机本地真实测速选最快 9 个；③ 使用 APK 内置兜底节点。
 - 节点列表选择，支持 `vless / vmess / trojan / shadowsocks`，支持 TCP、WebSocket、gRPC，TLS / Reality、SNI、flow、指纹等常见参数。
 - 标题栏「自动测速」：先用 TCP 端口预检快速排除不可达节点，再通过 Xray 对通过预检的节点发起真实代理请求测延迟；并发 16 线程，最多等待 18 秒，列表按真实延迟排序并自动选中最快的可用节点。
 - 支持手动添加节点：点“手动添加”粘贴一条或多条节点链接（`vless://`、`vmess://`、`trojan://`、`ss://`），也可以直接粘贴 base64 节点列表。
@@ -28,13 +28,13 @@
 
 ## 安装与使用
 
-1. 安装 `NovaProxy-v1.0.17.apk`（仅 `arm64-v8a`，Android 7.0+）。
+1. 安装 `NovaProxy-v1.0.18.apk`（仅 `arm64-v8a`，Android 7.0+）。
 2. 首次打开会自动载入内置节点（备选节点已更新为最新实测可用节点）。
 3. 可点“更新订阅”拉取最新节点；也可以把订阅地址换成自己的（例如付费机场订阅），然后点更新。
 4. 选一个节点，点“连接”，系统弹出 VPN 授权时允许。
 5. 连接成功后通知栏会出现 Nova 代理，回到 App 内点“断开”即可停止 VPN。
 6. 连接后可点“测试连接”：经内置本地代理访问 Google 204 并显示延迟和出口 IP。
-7. 如果内置 v2rayfree 快照慢，点“更新备选”：会先拉取在线候选节点池，然后在本地测速筛选出可用最快节点（需要约十几秒）。
+7. 如果内置 v2rayfree 快照慢，点“备选节点”：可直接用“远程 Top9”（cron 每天更新，秒开），或选“候选池本地测速”在当前手机网络里再筛一遍（较慢但更准）。
 8. 手上已有节点时，点“手动添加”把链接粘贴进去即可加入列表，添加后会保存。
 9. 节点多时可以点标题栏「自动测速」，等待测试完成后会自动选中最快节点；若 VPN 已连接，需要断开重连才会切换到新节点。
 
@@ -51,7 +51,7 @@
 ```bash
 cd nova-proxy
 bash build.sh
-# 产物: build/NovaProxy-v1.0.17.apk
+# 产物: build/NovaProxy-v1.0.18.apk
 ```
 
 依赖：`/root/android-sdk` 的 aapt / javac / d8 / zipalign / apksigner，`libs/v2ray-classes.jar` 与 `libs/libgojni.so`（来自 AndroidLibXrayLite v26.12.22 的 libv2ray.aar，Xray core 26.12.22）。

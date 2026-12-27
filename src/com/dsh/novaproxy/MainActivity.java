@@ -464,7 +464,7 @@ public class MainActivity extends Activity {
         updateBtn.setOnClickListener(v -> updateSubscription());
         connectBtn.setOnClickListener(v -> toggleProxy());
         testBtn.setOnClickListener(v -> testConnection());
-        backupBtn.setOnClickListener(v -> loadBackupNodes());
+        backupBtn.setOnClickListener(v -> showBackupOptionsDialog());
         manualBtn.setOnClickListener(v -> showAddNodeDialog());
         speedBtn.setOnClickListener(v -> startSpeedTest());
         listView.setOnItemClickListener((parent, view, position, id) -> {
@@ -563,6 +563,118 @@ public class MainActivity extends Activity {
                 }
             });
         }, "nova-backup-update").start();
+    }
+
+    private void showBackupOptionsDialog() {
+        if (speedTesting) {
+            statusView.setText("正在测速中，请稍候");
+            return;
+        }
+        final Dialog dialog = new Dialog(this);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(20), dp(18), dp(20), dp(16));
+        box.setBackground(rounded(0xFF101A27, 0xFF2B425E, dp(24)));
+        box.setClipToOutline(true);
+
+        TextView title = new TextView(this);
+        title.setText("备选节点");
+        title.setTextSize(17);
+        title.setTextColor(C_TEXT);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        box.addView(title);
+
+        TextView subtitle = new TextView(this);
+        subtitle.setText("选择节点来源；cron 每天更新远端 Top9 和候选池");
+        subtitle.setTextSize(10.5f);
+        subtitle.setTextColor(C_MUTED);
+        LinearLayout.LayoutParams subLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        subLp.setMargins(0, dp(4), 0, dp(12));
+        box.addView(subtitle, subLp);
+
+        addBackupOption(box, dialog, "远程 Top9（推荐，秒开）",
+                "直接拉取每日 GitHub 测速 top9，立即使用", this::loadRemoteTopNodes);
+        addBackupOption(box, dialog, "候选池本地测速",
+                "拉取约 200 个候选，在手机本地测速选最快 9 个（较慢）", this::loadBackupNodes);
+        addBackupOption(box, dialog, "内置备选节点",
+                "使用 APK 内置的兜底节点", this::loadBundledBackupNodes);
+
+        TextView cancel = new TextView(this);
+        cancel.setText("取消");
+        cancel.setTextSize(12);
+        cancel.setTextColor(0xFF8FA6BF);
+        cancel.setGravity(Gravity.CENTER);
+        cancel.setPadding(dp(8), dp(10), dp(8), dp(10));
+        cancel.setOnClickListener(v -> dialog.dismiss());
+        LinearLayout.LayoutParams cancelLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        cancelLp.setMargins(0, dp(4), 0, 0);
+        box.addView(cancel, cancelLp);
+
+        dialog.setContentView(box);
+        dialog.show();
+    }
+
+    private void addBackupOption(LinearLayout box, Dialog dialog, String titleText,
+                                 String descText, Runnable action) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.VERTICAL);
+        row.setPadding(dp(14), dp(11), dp(14), dp(11));
+        row.setBackground(new RippleDrawable(ColorStateList.valueOf(0x22000000),
+                rounded(0xFF142334, 0xFF294767, dp(14)), null));
+        row.setClickable(true);
+        TextView title = new TextView(this);
+        title.setText(titleText);
+        title.setTextSize(12.5f);
+        title.setTextColor(C_TEXT);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        row.addView(title);
+        TextView desc = new TextView(this);
+        desc.setText(descText);
+        desc.setTextSize(9.5f);
+        desc.setTextColor(C_MUTED);
+        LinearLayout.LayoutParams descLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        descLp.setMargins(0, dp(3), 0, 0);
+        row.addView(desc, descLp);
+        row.setOnClickListener(v -> {
+            dialog.dismiss();
+            action.run();
+        });
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.setMargins(0, 0, 0, dp(8));
+        box.addView(row, lp);
+    }
+
+    private void loadRemoteTopNodes() {
+        backupBtn.setEnabled(false);
+        backupBtn.setAlpha(0.5f);
+        statusView.setText("正在获取远程 Top9…");
+        new Thread(() -> {
+            String fetched = fetchOnlineBackup(BACKUP_NODES_SOURCES);
+            runOnUiThread(() -> {
+                if (isFinishing()) return;
+                backupBtn.setEnabled(true);
+                backupBtn.setAlpha(1f);
+                if (fetched == null || fetched.trim().isEmpty()) {
+                    loadBundledBackupNodes();
+                    statusView.setText("远程 Top9 获取失败，已载入内置备选节点");
+                    return;
+                }
+                ParsedNodes parsed = parseUsable(fetched);
+                if (parsed.usable.isEmpty()) {
+                    loadBundledBackupNodes();
+                    statusView.setText("远程 Top9 格式无效，已载入内置备选节点");
+                    return;
+                }
+                prefs.edit().putString("nodes", fetched).putBoolean("backup_mode", true).apply();
+                setNodes(fetched, false, true);
+                statusView.setText("已载入远程 Top9：可用 " + nodes.size() + " 个（GitHub 测速）");
+            });
+        }, "nova-remote-top9").start();
     }
 
     private static String fetchOnlineBackup(String[] sources) {
