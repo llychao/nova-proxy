@@ -6,7 +6,7 @@
 
 - 导入订阅：默认用 GitHub API 读取 `free-nodes/v2rayfree` 的 `sub`（避免 raw.githubusercontent 被阻断），也支持直接粘贴普通订阅链接（base64 或明文节点）。
 - 内置一份 v2rayfree 节点快照，首次打开就能用。
-- 点“更新备选”从 `main/assets` 拉取每日工作流产出的候选节点池（约 150 个），再在手机本地用 Xray 真实测速，自动保留本地可用的最快 9 个；若在线或本地全部不可用，回退到 APK 内置备选节点。
+- 点“更新备选”从 `main/assets` 拉取每日工作流产出的候选节点池（约 240 个），再在手机本地用 Xray 真实测速，自动保留本地可用的最快 9 个；若在线或本地全部不可用，回退到 APK 内置备选节点。
 - 节点列表选择，支持 `vless / vmess / trojan / shadowsocks`，支持 TCP、WebSocket、gRPC，TLS / Reality、SNI、flow、指纹等常见参数。
 - 标题栏「自动测速」：先用 TCP 端口预检快速排除不可达节点，再通过 Xray 对通过预检的节点发起真实代理请求测延迟；并发 16 线程，最多等待 18 秒，列表按真实延迟排序并自动选中最快的可用节点。
 - 支持手动添加节点：点“手动添加”粘贴一条或多条节点链接（`vless://`、`vmess://`、`trojan://`、`ss://`），也可以直接粘贴 base64 节点列表。
@@ -20,7 +20,7 @@
 - 仓库：`https://github.com/llychao/nova-proxy`
 - GitHub Actions 每天北京时间 04:00 拉取公开订阅、TCP 预检并用 Xray 真实测速，直接更新 `main` 分支的：
   - `assets/nodes.txt`：最快 9 个节点，也是 APK 的初始默认节点；
-  - `assets/candidates.txt`：约 150 个多样化候选节点；“更新备选”会拉取它，在手机本地测速后选最快 9 个；
+  - `assets/candidates.txt`：约 240 个多样化候选节点；“更新备选”会拉取它，在手机本地测速后选最快 9 个；
   - `assets/nodes-meta.json`：更新时间、测速统计和 top9 摘要，仅用于状态查看，App 不依赖它。
   - `nodes-history/nodesYYYYMMDD.txt`：覆盖前的旧节点备份，只保留最近 3 个日期文件；同一天多次运行会覆盖同一日期文件。
 - `assets/backup_nodes.txt`：APK 内置的最后兜底节点。

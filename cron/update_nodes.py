@@ -174,19 +174,82 @@ def real_test(item):
     return item
 
 
+def select_diverse(results, limit, subnet_cap=2, source_cap=0):
+    """Round-robin across protocols so one family (e.g. SS) cannot dominate."""
+    buckets = {}
+    for item in results:
+        buckets.setdefault(item.get("protocol", "?"), []).append(item)
+    for bucket in buckets.values():
+        bucket.sort(key=lambda x: x["ms"])
+    priority = ["vless", "vmess", "trojan", "ss"]
+    order = [p for p in priority if p in buckets] + [p for p in buckets if p not in priority]
+    queues = [buckets[p] for p in order]
+    positions = [0] * len(queues)
+    selected = []
+    endpoints = set()
+    subnet_count = {}
+    source_count = {}
+
+    def take(item, sc):
+        endpoint = f"{item['host']}:{item['port']}"
+        if endpoint in endpoints:
+            return False
+        host = item["host"]
+        parts = host.split(".")
+        subnet = ".".join(parts[:2]) if len(parts) == 4 and all(x.isdigit() for x in parts) else host
+        if subnet_count.get(subnet, 0) >= sc:
+            return False
+        src = item.get("source", "")
+        if source_cap and source_count.get(src, 0) >= source_cap:
+            return False
+        endpoints.add(endpoint)
+        subnet_count[subnet] = subnet_count.get(subnet, 0) + 1
+        source_count[src] = source_count.get(src, 0) + 1
+        selected.append(item)
+        return True
+
+    while len(selected) < limit:
+        progressed = False
+        for i, queue in enumerate(queues):
+            while positions[i] < len(queue):
+                item = queue[positions[i]]
+                positions[i] += 1
+                if take(item, subnet_cap):
+                    progressed = True
+                    break
+            if len(selected) >= limit:
+                break
+        if not progressed:
+            break
+    if len(selected) < limit:
+        source_cap = 0
+        for item in sorted(results, key=lambda x: x["ms"]):
+            if len(selected) >= limit:
+                break
+            take(item, max(4, subnet_cap * 2))
+    return selected[:limit]
+
+
 def main():
     os.makedirs(OUTPUT_DIR, exist_ok=True)
     backup_previous_nodes()
     seen = set()
+    line_source = {}
     lines = []
     for name, items, where in concurrent.futures.ThreadPoolExecutor(max_workers=len(SOURCES)).map(fetch_source, SOURCES.items()):
         print(f"source {name}: {len(items)} ({where})", flush=True)
         for line in items:
-            if line not in seen:
-                seen.add(line)
+            key = line.split("#", 1)[0]
+            if key not in seen:
+                seen.add(key)
                 lines.append(line)
+                line_source[key] = name
     print(f"unique links: {len(lines)}", flush=True)
-    configs = java_speed_configs(lines[:2500])
+    configs = java_speed_configs(lines[:6000])
+    for cfg in configs:
+        key = cfg["raw"].split("#", 1)[0]
+        cfg["source"] = line_source.get(key, "")
+        cfg["protocol"] = cfg["raw"].split("://", 1)[0].lower()
     print(f"supported configs: {len(configs)}", flush=True)
     with concurrent.futures.ThreadPoolExecutor(max_workers=64) as ex:
         opened = [x for x in ex.map(tcp_open, configs) if x]
@@ -198,49 +261,16 @@ def main():
                 results.append(item)
                 print(f"OK {item['ms']} {item['name'][:40]}", flush=True)
     results.sort(key=lambda x: x["ms"])
-    picked = []
-    used_endpoints = set()
-    for item in results:
-        endpoint = f"{item['host']}:{item['port']}"
-        if endpoint in used_endpoints:
-            continue
-        picked.append(item)
-        used_endpoints.add(endpoint)
-        if len(picked) >= 9:
-            break
+    picked = select_diverse(results, 9, subnet_cap=1)
     if not picked:
         print("No working nodes; keeping previous nodes.txt", file=sys.stderr)
         sys.exit(1)
 
     # Larger, diversified candidate pool: the GitHub runner network is not the
     # user's mobile network, so the App re-tests these locally and keeps the
-    # fastest reachable 9. Limit 2 nodes per IPv4 /16 to avoid one subnet.
-    candidates = []
-    seen_candidates = set()
-    subnet_count = {}
-    for item in results:
-        endpoint = f"{item['host']}:{item['port']}"
-        if endpoint in seen_candidates:
-            continue
-        host = item["host"]
-        parts = host.split(".")
-        subnet = ".".join(parts[:2]) if len(parts) == 4 and all(x.isdigit() for x in parts) else host
-        if subnet_count.get(subnet, 0) >= 2:
-            continue
-        seen_candidates.add(endpoint)
-        subnet_count[subnet] = subnet_count.get(subnet, 0) + 1
-        candidates.append(item)
-        if len(candidates) >= 150:
-            break
-    if len(candidates) < 150:
-        for item in results:
-            endpoint = f"{item['host']}:{item['port']}"
-            if endpoint in seen_candidates:
-                continue
-            seen_candidates.add(endpoint)
-            candidates.append(item)
-            if len(candidates) >= 150:
-                break
+    # fastest reachable 9. Round-robin by protocol, max 2 per IPv4 /16, and
+    # cap each source at 1/3 of the pool to avoid one provider dominating.
+    candidates = select_diverse(results, 240, subnet_cap=2, source_cap=80)
 
     with open(os.path.join(OUTPUT_DIR, "nodes.txt"), "w", encoding="utf-8") as f:
         for item in picked:
@@ -256,7 +286,8 @@ def main():
         "candidate_count": len(candidates),
         "picked": [{
             "name": item["name"], "host": item["host"], "port": item["port"],
-            "protocol": item.get("protocol", ""), "latency_ms": item["ms"],
+            "protocol": item.get("protocol", ""), "source": item.get("source", ""),
+            "latency_ms": item["ms"],
         } for item in picked],
     }
     with open(os.path.join(OUTPUT_DIR, "nodes-meta.json"), "w", encoding="utf-8") as f:
