@@ -1,0 +1,72 @@
+{
+  "updated_at": "2026-12-27T10:35:13Z",
+  "test_url": "https://www.gstatic.com/generate_204",
+  "tested": 689,
+  "working": 485,
+  "candidate_count": 150,
+  "picked": [
+    {
+      "name": "🇺🇸US-158.173.4.209-0221",
+      "host": "158.173.4.209",
+      "port": 19999,
+      "protocol": "",
+      "latency_ms": 43
+    },
+    {
+      "name": "🇺🇸[www.v2nodes.com] ss-US-1626... #3",
+      "host": "158.173.4.9",
+      "port": 19999,
+      "protocol": "",
+      "latency_ms": 46
+    },
+    {
+      "name": "🇺🇸US-185.122.130.9-4970",
+      "host": "185.122.130.9",
+      "port": 19999,
+      "protocol": "",
+      "latency_ms": 51
+    },
+    {
+      "name": "🇺🇸US_2|1.0MB/s",
+      "host": "185.116.173.18",
+      "port": 19999,
+      "protocol": "",
+      "latency_ms": 55
+    },
+    {
+      "name": "🇺🇸US-176.116.34.18-0166",
+      "host": "176.116.34.18",
+      "port": 19999,
+      "protocol": "",
+      "latency_ms": 56
+    },
+    {
+      "name": "🇬🇧 英国 | GBR 3",
+      "host": "176.126.192.15",
+      "port": 11371,
+      "protocol": "",
+      "latency_ms": 58
+    },
+    {
+      "name": "🇺🇸US_19|2.7MB/s",
+      "host": "185.116.173.9",
+      "port": 19999,
+      "protocol": "",
+      "latency_ms": 69
+    },
+    {
+      "name": "🇺🇸US-185.122.130.27-4952",
+      "host": "185.122.130.27",
+      "port": 19999,
+      "protocol": "",
+      "latency_ms": 72
+    },
+    {
+      "name": "🇺🇸US-69.10.173.62-5154",
+      "host": "69.10.173.62",
+      "port": 19999,
+      "protocol": "",
+      "latency_ms": 84
+    }
+  ]
+}
