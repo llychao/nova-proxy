@@ -68,16 +68,7 @@ import org.json.JSONObject;
 public class MainActivity extends Activity {
     private static final int REQ_VPN = 1001;
     private static final int REQ_GH_VPN = 1002;
-    private static final String DEFAULT_SUB = "https://api.github.com/repos/free-nodes/v2rayfree/contents/sub?ref=main";
     private static final String PREF_CUSTOM_SUBS = "custom_subs";
-    private static final String[][] PRESET_SUBS = new String[][]{
-            {"默认 · v2rayfree", DEFAULT_SUB},
-            {"ripao · 推荐", "https://ghproxy.net/https://raw.githubusercontent.com/ripaojiedian/freenode/main/sub"},
-            {"Pawdroid · 推荐", "https://ghproxy.net/https://raw.githubusercontent.com/Pawdroid/Free-servers/main/sub"},
-            {"ermaozi · 合集", "https://ghproxy.net/https://raw.githubusercontent.com/ermaozi/get_subscribe/main/subscribe/v2ray.txt"},
-            {"NoMoreWalls · 合集", "https://ghproxy.net/https://raw.githubusercontent.com/peasoft/NoMoreWalls/master/list.txt"},
-            {"Eternity · SS合集", "https://ghproxy.net/https://raw.githubusercontent.com/mahdibland/V2RayAggregator/master/Eternity.txt"}
-    };
     private static final String SPEED_TEST_URL = "https://www.gstatic.com/generate_204";
     private static final String BACKUP_NODES_RAW =
             "https://raw.githubusercontent.com/llychao/nova-proxy/main/assets/nodes.txt";
@@ -93,6 +84,12 @@ public class MainActivity extends Activity {
             BACKUP_CANDIDATES_RAW,
             "https://gh-proxy.com/" + BACKUP_CANDIDATES_RAW
     };
+    private static final String[][] PRESET_SUBS = {
+            {"Nova 每日 Top9 · 推荐", BACKUP_NODES_RAW},
+            {"Nova 候选池 · 适合本地测速", BACKUP_CANDIDATES_RAW},
+            {"OpenProxyList · 多协议", "https://raw.githubusercontent.com/roosterkid/openproxylist/main/V2RAY_BASE64.txt"},
+            {"V2RayAggregator · 大型合集", "https://raw.githubusercontent.com/mahdibland/V2RayAggregator/master/sub/sub_merge.txt"}
+    };
     private static final int SPEED_TEST_THREADS = 16;
     private static final int SPEED_TCP_TIMEOUT_MS = 900;
     private static final int SPEED_TOTAL_TIMEOUT_SEC = 18;
@@ -107,11 +104,7 @@ public class MainActivity extends Activity {
     private static final int C_GREEN = 0xFF45D6A0;
     private static final int C_ROSE = 0xFFFF8092;
     private SharedPreferences prefs;
-    private EditText urlEdit;
-    private Spinner subSpinner;
-    private SubOptionAdapter subAdapter;
     private final List<SubOption> subOptions = new ArrayList<>();
-    private boolean subSpinnerSyncing;
     private TextView statusView, infoView, heroState, heroChip, nodeHeaderView, nodeCountView;
     private View heroDot;
     private TextView updateBtn, connectBtn, testBtn, backupBtn, manualBtn, speedBtn;
@@ -138,9 +131,8 @@ public class MainActivity extends Activity {
                 String msg = intent.getStringExtra(ProxyVpnService.EXTRA_MESSAGE);
                 if (on != ProxyVpnService.isRunning()) return;
                 vpnPending = false;
-                updateRunning(on);
                 updateGithubUi();
-                if (msg != null && !msg.isEmpty()) statusView.setText(msg);
+                if (!on && msg != null && !msg.isEmpty()) statusView.setText(msg);
             } else if (VpnDnsService.ACTION_STATE.equals(action)) {
                 if (intent.getBooleanExtra(VpnDnsService.EXTRA_RUNNING, false) != VpnDnsService.isRunning()) return;
                 vpnPending = false;
@@ -201,8 +193,12 @@ public class MainActivity extends Activity {
         TextView b = new TextView(this);
         b.setText(label);
         b.setTextSize(10f);
+        if (Build.VERSION.SDK_INT >= 26) {
+            b.setAutoSizeTextTypeUniformWithConfiguration(8, 11, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
+        }
         b.setGravity(Gravity.CENTER);
-        b.setSingleLine(true);
+        b.setMaxLines(1);
+        b.setEllipsize(TextUtils.TruncateAt.END);
         b.setIncludeFontPadding(false);
         b.setLetterSpacing(0.01f);
         int rid = getResources().getIdentifier(iconName, "drawable", getPackageName());
@@ -344,15 +340,15 @@ public class MainActivity extends Activity {
         heroState.setTextSize(16);
         heroState.setTextColor(C_TEXT);
         heroState.setTypeface(Typeface.DEFAULT_BOLD);
-        stateRow.addView(heroState);
-
-        stateRow.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
+        heroState.setMaxLines(1);
+        heroState.setEllipsize(TextUtils.TruncateAt.END);
+        stateRow.addView(heroState, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         heroChip = new TextView(this);
         heroChip.setText("STANDBY");
-        heroChip.setTextSize(8.5f);
+        heroChip.setTextSize(10f);
         heroChip.setTextColor(0xFF839BB8);
-        heroChip.setLetterSpacing(0.1f);
+        heroChip.setLetterSpacing(0.02f);
         heroChip.setPadding(dp(8), dp(3), dp(8), dp(3));
         heroChip.setBackground(rounded(0xFF162333, 0xFF29405C, dp(20)));
         stateRow.addView(heroChip);
@@ -390,7 +386,9 @@ public class MainActivity extends Activity {
         heroContent.addView(statusRow, statusLp);
 
         infoView = new TextView(this);
-        infoView.setTextSize(11.5f);
+        infoView.setTextSize(12f);
+        infoView.setPadding(dp(12), dp(9), dp(12), dp(9));
+        infoView.setBackground(rounded(0x77071220, 0x334D779E, dp(12)));
         infoView.setMaxLines(3);
         infoView.setEllipsize(android.text.TextUtils.TruncateAt.END);
         infoView.setLineSpacing(0, 1.08f);
@@ -457,69 +455,6 @@ public class MainActivity extends Activity {
         ghCardLp.setMargins(0, dp(8), 0, 0);
         root.addView(githubSwitchCard, ghCardLp);
 
-        // —— 订阅地址 ——
-        LinearLayout subLabelRow = new LinearLayout(this);
-        subLabelRow.setOrientation(LinearLayout.HORIZONTAL);
-        subLabelRow.setGravity(Gravity.CENTER_VERTICAL);
-        LinearLayout.LayoutParams subRowLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        subRowLp.setMargins(0, dp(13), 0, 0);
-
-        TextView subLabel = new TextView(this);
-        subLabel.setText("订阅地址");
-        subLabel.setTextSize(10);
-        subLabel.setTextColor(C_MUTED);
-        subLabel.setLetterSpacing(0.08f);
-        subLabelRow.addView(subLabel);
-        subLabelRow.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
-
-        TextView subHint = new TextView(this);
-        subHint.setText("V2Ray / GitHub Contents");
-        subHint.setTextSize(9);
-        subHint.setTextColor(0xFF526980);
-        subLabelRow.addView(subHint);
-        root.addView(subLabelRow, subRowLp);
-
-        urlEdit = new EditText(this);
-        urlEdit.setSingleLine(true);
-        urlEdit.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
-        urlEdit.setTextSize(11.5f);
-        urlEdit.setHint("订阅链接（支持 v2ray 订阅或 GitHub API contents）");
-        urlEdit.setText(prefs.getString("sub_url", DEFAULT_SUB));
-        urlEdit.setTextColor(C_TEXT);
-        urlEdit.setHintTextColor(C_MUTED);
-        urlEdit.setBackground(rounded(0xFF0E1825, 0xFF24374E, dp(14)));
-        urlEdit.setPadding(dp(13), dp(11), dp(13), dp(11));
-        LinearLayout.LayoutParams urlLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        urlLp.setMargins(0, dp(6), 0, 0);
-        root.addView(urlEdit, urlLp);
-
-        subSpinner = new Spinner(this);
-        subSpinner.setBackground(rounded(0xFF0E1825, 0xFF24374E, dp(12)));
-        subSpinner.setPadding(dp(11), 0, dp(8), 0);
-        subSpinner.setPopupBackgroundDrawable(rounded(0xFF162434, 0xFF2B425E, dp(12)));
-        LinearLayout.LayoutParams spinnerLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        spinnerLp.setMargins(0, dp(6), 0, 0);
-        root.addView(subSpinner, spinnerLp);
-
-        loadSubOptions();
-        subAdapter = new SubOptionAdapter();
-        subSpinner.setAdapter(subAdapter);
-        subSpinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
-            @Override public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
-                if (subSpinnerSyncing || position < 0 || position >= subOptions.size()) return;
-                String url = subOptions.get(position).url;
-                if (!url.equals(urlEdit.getText().toString().trim())) {
-                    urlEdit.setText(url);
-                    urlEdit.setSelection(urlEdit.getText().length());
-                }
-            }
-            @Override public void onNothingSelected(AdapterView<?> parent) {}
-        });
-        syncSubSpinnerTo(urlEdit.getText().toString().trim());
-
         // —— 五个快捷操作 ——
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
@@ -533,7 +468,8 @@ public class MainActivity extends Activity {
         githubAccelBtn = actionTile("ic_github", "GitHub 加速", C_SURFACE_HI, C_BORDER, 0xFFB5C7DD, 0xFFAFC4DC);
         backupBtn = actionTile("ic_star", "更新备选", C_SURFACE_HI, C_BORDER, 0xFFB5C7DD, 0xFFAFC4DC);
         manualBtn = actionTile("ic_add", "手动添加", C_SURFACE_HI, C_BORDER, 0xFFB5C7DD, 0xFFAFC4DC);
-        TextView[] tiles = {updateBtn, connectBtn, githubAccelBtn, backupBtn, manualBtn};
+        githubAccelBtn.setTypeface(Typeface.DEFAULT_BOLD);
+        TextView[] tiles = {githubAccelBtn, connectBtn, backupBtn, updateBtn, manualBtn};
         for (TextView tile : tiles) {
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
             lp.setMargins(dp(3), 0, dp(3), 0);
@@ -593,7 +529,7 @@ public class MainActivity extends Activity {
 
         setContentView(root);
 
-        updateBtn.setOnClickListener(v -> updateSubscription());
+        updateBtn.setOnClickListener(v -> showSubscriptionDialog());
         connectBtn.setOnClickListener(v -> toggleProxy());
         testBtn.setOnClickListener(v -> testConnection());
         githubAccelBtn.setOnClickListener(v -> toggleGithubAccel());
@@ -605,7 +541,10 @@ public class MainActivity extends Activity {
                 selectedRaw = nodes.get(position).raw;
                 prefs.edit().putString("selected", selectedRaw).apply();
                 adapter.notifyDataSetChanged();
-                updateInfo();
+                if (ProxyVpnService.isRunning()) {
+                    statusView.setText(selectedRaw.equals(ProxyVpnService.getActiveLink())
+                            ? "已选中当前节点" : "已选择其他节点，重新连接后生效");
+                }
             }
         });
     }
@@ -649,16 +588,141 @@ public class MainActivity extends Activity {
         String saved = prefs.getString(PREF_CUSTOM_SUBS, "");
         String merged = saved.trim().isEmpty() ? url : saved + "\n" + url;
         prefs.edit().putString(PREF_CUSTOM_SUBS, merged).apply();
-        loadSubOptions();
-        if (subAdapter != null) subAdapter.notifyDataSetChanged();
     }
 
-    private void syncSubSpinnerTo(String url) {
-        int index = findSubOption(url);
-        if (index < 0 || subSpinner == null) return;
-        subSpinnerSyncing = true;
-        subSpinner.setSelection(index);
-        subSpinnerSyncing = false;
+    private void showSubscriptionDialog() {
+        Dialog dialog = new Dialog(this);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        android.widget.ScrollView scroll = new android.widget.ScrollView(this);
+        scroll.setBackground(gradientBg(new int[]{0xFF14263B, 0xFF0E1826}, 0xFF304861, dp(24)));
+        scroll.setClipToOutline(true);
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(20), dp(20), dp(20), dp(18));
+        scroll.addView(box);
+
+        TextView title = new TextView(this);
+        title.setText("更新订阅");
+        title.setTextColor(C_TEXT);
+        title.setTextSize(18);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        box.addView(title);
+
+        TextView hint = new TextView(this);
+        hint.setText("粘贴链接或选择订阅源，更新后将替换当前节点列表。");
+        hint.setTextColor(0xFFA9BCD2);
+        hint.setTextSize(12);
+        hint.setPadding(0, dp(6), 0, dp(18));
+        box.addView(hint);
+
+        TextView label = new TextView(this);
+        label.setText("订阅地址");
+        label.setTextColor(C_CYAN);
+        label.setTextSize(12);
+        label.setTypeface(Typeface.DEFAULT_BOLD);
+        label.setPadding(0, 0, 0, dp(7));
+        box.addView(label);
+
+        EditText input = new EditText(this);
+        input.setId(View.generateViewId());
+        label.setLabelFor(input.getId());
+        input.setSingleLine(true);
+        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        input.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
+        input.setTextSize(13);
+        input.setHint("https://…");
+        loadSubOptions();
+        String saved = prefs.getString("sub_url", BACKUP_NODES_RAW);
+        // Retired built-in presets are not part of the saved custom subscription list.
+        int index = Math.max(0, findSubOption(saved));
+        input.setText(subOptions.get(index).url);
+        input.setTextColor(C_TEXT);
+        input.setHintTextColor(C_MUTED);
+        input.setMinHeight(dp(48));
+        input.setPadding(dp(13), dp(10), dp(13), dp(10));
+        input.setBackground(rounded(0xFF091421, 0xFF395978, dp(13)));
+        input.setOnFocusChangeListener((v, focused) ->
+                v.setBackground(rounded(0xFF091421, focused ? C_ACCENT : 0xFF395978, dp(13))));
+        box.addView(input);
+
+        Spinner spinner = new Spinner(this, Spinner.MODE_DROPDOWN);
+        spinner.setPrompt("选择订阅源");
+        spinner.setBackground(rounded(0xFF172A40, 0xFF304B68, dp(13)));
+        spinner.setPadding(dp(10), 0, dp(10), 0);
+        spinner.setPopupBackgroundDrawable(rounded(0xFF162434, 0xFF365370, dp(13)));
+        spinner.setAdapter(new SubOptionAdapter());
+        LinearLayout.LayoutParams options = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        options.topMargin = dp(10);
+        box.addView(spinner, options);
+        spinner.setSelection(index + 1);
+        input.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
+            @Override public void afterTextChanged(Editable text) {
+                int match = findSubOption(text.toString().trim()) + 1;
+                if (match != spinner.getSelectedItemPosition()) spinner.setSelection(match);
+            }
+        });
+        spinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
+                if (position == 0 || position != parent.getSelectedItemPosition()) return;
+                String url = subOptions.get(position - 1).url;
+                if (url.equals(input.getText().toString().trim())) return;
+                input.setError(null);
+                input.setText(url);
+                input.setSelection(0);
+            }
+            @Override public void onNothingSelected(AdapterView<?> parent) {}
+        });
+
+        LinearLayout actions = new LinearLayout(this);
+        actions.setPadding(0, dp(20), 0, 0);
+        box.addView(actions);
+        TextView cancel = subscriptionButton("取消", rounded(C_SURFACE_HI, C_BORDER, dp(14)), 0xFFB5C7DD);
+        cancel.setOnClickListener(v -> dialog.dismiss());
+        actions.addView(cancel, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView confirm = subscriptionButton("确认更新", primaryTileBg(), Color.WHITE);
+        LinearLayout.LayoutParams confirmLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.6f);
+        confirmLp.leftMargin = dp(10);
+        actions.addView(confirm, confirmLp);
+        confirm.setOnClickListener(v -> {
+            String url = input.getText().toString().trim();
+            try {
+                URL parsed = new URL(url);
+                if (parsed.getHost().isEmpty() || !("https".equals(parsed.getProtocol())
+                        || "http".equals(parsed.getProtocol()))) throw new java.net.MalformedURLException();
+            } catch (java.net.MalformedURLException e) {
+                input.setError("请输入完整的 HTTP 或 HTTPS 订阅地址");
+                input.requestFocus();
+                return;
+            }
+            dialog.dismiss();
+            updateSubscription(url);
+        });
+
+        dialog.setContentView(scroll);
+        Window window = dialog.getWindow();
+        window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+        window.setDimAmount(0.65f);
+        window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+                | WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
+        dialog.setCanceledOnTouchOutside(true);
+        dialog.show();
+        window.setLayout(Math.min(dp(440), getResources().getDisplayMetrics().widthPixels - dp(32)),
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+    }
+
+    private TextView subscriptionButton(String text, Drawable background, int color) {
+        TextView button = new TextView(this);
+        button.setText(text);
+        button.setTextSize(14);
+        button.setTextColor(color);
+        button.setTypeface(Typeface.DEFAULT_BOLD);
+        button.setGravity(Gravity.CENTER);
+        button.setMinHeight(dp(48));
+        button.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33FFFFFF), background, null));
+        return button;
     }
 
     private String shortSubUrl(String url) {
@@ -669,8 +733,10 @@ public class MainActivity extends Activity {
     }
 
     private final class SubOptionAdapter extends BaseAdapter {
-        @Override public int getCount() { return subOptions.size(); }
-        @Override public Object getItem(int position) { return subOptions.get(position); }
+        @Override public int getCount() { return subOptions.size() + 1; }
+        @Override public boolean areAllItemsEnabled() { return false; }
+        @Override public boolean isEnabled(int position) { return position > 0; }
+        @Override public Object getItem(int position) { return position == 0 ? null : subOptions.get(position - 1); }
         @Override public long getItemId(int position) { return position; }
 
         @Override public View getView(int position, View convertView, ViewGroup parent) {
@@ -681,12 +747,14 @@ public class MainActivity extends Activity {
                 tv = new TextView(MainActivity.this);
                 tv.setSingleLine(true);
                 tv.setEllipsize(android.text.TextUtils.TruncateAt.END);
-                tv.setTextSize(11f);
                 tv.setTextColor(C_TEXT);
                 tv.setPadding(dp(4), dp(8), dp(4), dp(8));
             }
-            SubOption o = subOptions.get(position);
-            tv.setText(o.label + "   ▾");
+            tv.setMinHeight(dp(48));
+            tv.setGravity(Gravity.CENTER_VERTICAL);
+            tv.setTextSize(13);
+            String label = position == 0 ? "选择预设或已保存的订阅" : subOptions.get(position - 1).label;
+            tv.setText(label + "   ▾");
             return tv;
         }
 
@@ -696,13 +764,17 @@ public class MainActivity extends Activity {
                 tv = (TextView) convertView;
             } else {
                 tv = new TextView(MainActivity.this);
-                tv.setTextSize(10.5f);
                 tv.setTextColor(C_TEXT);
                 tv.setPadding(dp(13), dp(10), dp(13), dp(10));
                 tv.setLineSpacing(0, 1.1f);
             }
-            SubOption o = subOptions.get(position);
-            tv.setText(o.label + "\n" + o.url);
+            tv.setMinHeight(dp(48));
+            tv.setGravity(Gravity.CENTER_VERTICAL);
+            tv.setTextSize(13);
+            tv.setMaxLines(2);
+            tv.setEllipsize(TextUtils.TruncateAt.END);
+            tv.setText(position == 0 ? "选择订阅源" : subOptions.get(position - 1).label);
+            tv.setTextColor(position == 0 ? C_MUTED : C_TEXT);
             return tv;
         }
     }
@@ -1062,7 +1134,6 @@ public class MainActivity extends Activity {
             listView.setSelection(0);
         }
         adapter.notifyDataSetChanged();
-        updateInfo();
         if (fastest == null) {
             statusView.setText("测速完成：暂无可连接的节点（真实测试 " + matched + " 个"
                     + (timedOut ? "，部分节点超时" : "") + "）");
@@ -1110,7 +1181,6 @@ public class MainActivity extends Activity {
             nodes.get(i).setLatency(working.get(i).latencyMs);
         }
         adapter.notifyDataSetChanged();
-        updateInfo();
         statusView.setText("备选节点已更新：本地实测可用 " + working.size()
                 + " 个，最快 " + working.get(0).latencyMs + " ms"
                 + (timedOut ? "（部分候选超时）" : ""));
@@ -1425,41 +1495,46 @@ public class MainActivity extends Activity {
         if (selected >= 0) {
             listView.setSelection(selected);
         }
-        updateInfo();
         if (backup) {
             statusView.setText("备选快速节点：可用 " + nodes.size() + " 个" + (skipped > 0 ? "，忽略 " + skipped + " 个" : ""));
         } else if (fromUpdate) {
             statusView.setText("订阅更新成功：可用 " + nodes.size() + " 个" + (skipped > 0 ? "，忽略 " + skipped + " 个不支持/无效节点" : ""));
         } else {
-            statusView.setText(nodes.isEmpty() ? "没有可用节点，请更新订阅" : "未连接 · 共 " + nodes.size() + " 个可用节点");
+            if (!ProxyVpnService.isRunning() && !VpnDnsService.isRunning()) {
+                statusView.setText(nodes.isEmpty() ? "没有可用节点，请更新订阅" : "共 " + nodes.size() + " 个可用节点");
+            }
         }
-        boolean running = ProxyVpnService.isRunning();
-        updateRunning(running);
-        if (running) statusView.setText("已连接");
     }
 
-    private void updateInfo() {
-        ProxyConfig.Node selected = current();
-        if (selected == null) {
-            infoView.setText("尚未选择节点");
-            infoView.setTextColor(C_MUTED);
+    private void renderCard(boolean proxy, boolean standalone, boolean active) {
+        ConnectionCard card = new ConnectionCard(proxy, standalone, active, ProxyVpnService.getActiveLink());
+        boolean online = proxy || standalone;
+        heroState.setText(card.title);
+        heroDot.setBackground(circle(online ? C_GREEN : 0xFF586C84));
+        heroChip.setText(card.badge);
+        heroChip.setTextColor(online ? 0xFF7CF2C4 : 0xFFA4B7CC);
+        heroChip.setBackground(rounded(online ? 0xFF102E28 : 0xFF162333,
+                online ? 0xFF235C4C : 0xFF29405C, dp(20)));
+        if (!vpnBusy()) statusView.setText(card.description);
+        ProxyConfig.Node node = card.node;
+        if (node == null) {
+            infoView.setTextColor(0xFFA9BCD2);
+            infoView.setText(standalone ? "未使用代理节点 · 其他网站直连"
+                    : proxy ? "当前节点信息暂不可用" : "当前没有连接代理节点");
         } else {
-            String net = selected.net == null || selected.net.isEmpty() ? "tcp" : selected.net;
-            String sec = selected.security == null || selected.security.isEmpty() ? "none" : selected.security;
-            SpannableStringBuilder sb = new SpannableStringBuilder();
-            sb.append("● ");
-            sb.setSpan(new ForegroundColorSpan(C_CYAN), 0, sb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-            int nameStart = sb.length();
-            sb.append(selected.label());
-            sb.setSpan(new ForegroundColorSpan(C_TEXT), nameStart, sb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-            sb.setSpan(new StyleSpan(Typeface.BOLD), nameStart, sb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-            sb.append("\n");
-            int metaStart = sb.length();
-            sb.append(selected.host).append(":").append(String.valueOf(selected.port))
-                    .append("   ·   ").append(net).append("/").append(sec);
-            sb.setSpan(new ForegroundColorSpan(C_MUTED), metaStart, sb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-            infoView.setText(sb);
+            SpannableStringBuilder text = new SpannableStringBuilder("当前节点   ");
+            text.setSpan(new ForegroundColorSpan(C_CYAN), 0, text.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            int start = text.length();
+            text.append(node.label());
+            text.setSpan(new StyleSpan(Typeface.BOLD), start, text.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            text.append("\n");
+            start = text.length();
+            text.append(node.protoUpper()).append("  ·  ").append(node.meta());
+            text.setSpan(new ForegroundColorSpan(0xFFA9BCD2), start, text.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            infoView.setTextColor(C_TEXT);
+            infoView.setText(text);
         }
+        adapter.notifyDataSetChanged();
     }
 
     private ProxyConfig.Node current() {
@@ -1477,19 +1552,12 @@ public class MainActivity extends Activity {
         } else {
             applyTile(connectBtn, primaryTileBg(), Color.WHITE, Color.WHITE);
         }
-        heroState.setText(on ? "已连接" : "未连接");
-        heroDot.setBackground(circle(on ? C_GREEN : 0xFF586C84));
-        heroChip.setText(on ? "ACTIVE" : "STANDBY");
-        heroChip.setTextColor(on ? 0xFF7CF2C4 : 0xFF839BB8);
-        heroChip.setBackground(rounded(on ? 0xFF102E28 : 0xFF162333,
-                on ? 0xFF235C4C : 0xFF29405C, dp(20)));
         testBtn.setEnabled(on);
         testBtn.setAlpha(on ? 1f : 0.45f);
         testBtn.setTextColor(on ? C_CYAN : 0xFF73859A);
         testBtn.setBackground(rounded(on ? 0xFF102B35 : 0xFF111C28,
                 on ? 0xFF2B6270 : 0xFF29384A, dp(14)));
-        if (on) statusView.setText("已连接");
-        updateGithubUi();
+
     }
 
     private boolean vpnBusy() {
@@ -1501,6 +1569,8 @@ public class MainActivity extends Activity {
         boolean proxy = ProxyVpnService.isRunning();
         boolean standalone = !proxy && VpnDnsService.isRunning();
         boolean active = proxy ? ProxyVpnService.isGithubActive() : standalone;
+        updateRunning(proxy);
+        renderCard(proxy, standalone, active);
         boolean busy = vpnBusy();
         githubSwitch.setEnabled(!busy);
         if (connectBtn != null) {
@@ -1509,14 +1579,15 @@ public class MainActivity extends Activity {
         }
         boolean ghEnabled = !proxy && !busy;
         githubAccelBtn.setEnabled(ghEnabled);
-        githubAccelBtn.setAlpha(ghEnabled ? 1f : 0.45f);
+        githubAccelBtn.setAlpha(ghEnabled || active ? 1f : 0.55f);
         githubAccelBtn.setText(proxy
                 ? (active ? "加速中" : "GitHub 加速")
                 : (active ? "关闭加速" : "GitHub 加速"));
         if (active) {
             applyTile(githubAccelBtn, rounded(0xFF102E28, 0xFF235C4C, dp(16)), 0xFF7CF2C4, 0xFF7CF2C4);
         } else {
-            applyTile(githubAccelBtn, rounded(C_SURFACE_HI, C_BORDER, dp(16)), 0xFFB5C7DD, 0xFFAFC4DC);
+            applyTile(githubAccelBtn, gradientBg(new int[]{0xFFFFEFC5, 0xFFF5D38B},
+                    0xFFFFE9B0, dp(16)), 0xFF503710, 0xFF684512);
         }
         githubSwitchCard.setVisibility(proxy ? View.VISIBLE : View.GONE);
         boolean want = proxy && active;
@@ -1669,39 +1740,35 @@ public class MainActivity extends Activity {
         }
     }
 
-    private void updateSubscription() {
-        final String url = urlEdit.getText().toString().trim();
-        if (url.isEmpty()) {
-            statusView.setText("请填写订阅链接");
-            return;
-        }
-        persistCustomSub(url);
-        syncSubSpinnerTo(url);
-        prefs.edit().putString("sub_url", url).apply();
+    private void updateSubscription(String url) {
         updateBtn.setEnabled(false);
+        updateBtn.setText("更新中…");
         statusView.setText("正在更新订阅…");
         final int gen = ++nodeGeneration;
         new Thread(() -> {
             try {
-                String body = SubFetcher.fetch(url);
-                final String decoded = SubFetcher.decodeSubscription(body);
+                final String decoded = SubFetcher.fetch(url);
                 final boolean valid = decoded.contains("://");
                 final ParsedNodes parsed = valid ? parseUsable(decoded) : null;
                 runOnUiThread(() -> {
                     updateBtn.setEnabled(true);
+                    updateBtn.setText("更新订阅");
                     if (isFinishing() || gen != nodeGeneration) return;
-                    if (!valid) {
-                        statusView.setText("订阅内容无效");
+                    if (!valid || parsed.usable.isEmpty()) {
+                        statusView.setText("订阅没有可用节点，已保留当前列表");
                         return;
                     }
+                    persistCustomSub(url);
+                    prefs.edit().putString("sub_url", url).apply();
                     applyNodes(parsed, true, false);
                     prefs.edit().putString("nodes", decoded).putBoolean("backup_mode", false).apply();
                 });
             } catch (Throwable t) {
                 runOnUiThread(() -> {
                     updateBtn.setEnabled(true);
+                    updateBtn.setText("更新订阅");
                     if (isFinishing() || gen != nodeGeneration) return;
-                    statusView.setText("订阅更新失败：" + t.getMessage());
+                    statusView.setText("订阅更新失败，请检查网络或订阅地址");
                 });
             }
         }, "nova-sub-fetch").start();
@@ -1717,9 +1784,7 @@ public class MainActivity extends Activity {
             receiverRegistered = true;
         }
         vpnPending = false;
-        updateRunning(ProxyVpnService.isRunning());
         updateGithubUi();
-        updateInfo();
     }
 
     @Override protected void onPause() {
@@ -1891,8 +1956,6 @@ public class MainActivity extends Activity {
         prefs.edit().putString("nodes", sb.toString()).apply();
         adapter.notifyDataSetChanged();
         nodeCountView.setText(nodes.size() + " 个");
-        updateInfo();
-        updateRunning(ProxyVpnService.isRunning());
         statusView.setText("已删除节点" + (wasManual ? "，并同步移除手动保存节点" : ""));
     }
 
@@ -1988,9 +2051,11 @@ public class MainActivity extends Activity {
                 h = (NodeHolder) convertView.getTag();
             }
             h.rowBg.setColor(selected ? 0xFF182B43 : Color.TRANSPARENT);
-            h.barBg.setColor(selected ? C_CYAN : 0x00000000);
-            h.name.setText(n.label());
-            h.name.setTextColor(selected ? C_TEXT : 0xFFC8D7E8);
+            boolean inUse = ProxyVpnService.isRunning() && n.raw.equals(ProxyVpnService.getActiveLink());
+            h.barBg.setColor(inUse ? C_GREEN : selected ? C_CYAN : Color.TRANSPARENT);
+            String prefix = inUse ? "使用中 · " : selected && ProxyVpnService.isRunning() ? "下次连接 · " : "";
+            h.name.setText(prefix + n.label());
+            h.name.setTextColor(inUse ? 0xFF7CF2C4 : selected ? C_TEXT : 0xFFC8D7E8);
             h.meta.setText(n.meta());
             h.chip.setText(n.protoUpper());
             h.delete.setOnClickListener(v -> deleteNode(n.raw));
