@@ -65,3 +65,55 @@ class NodeTests(unittest.TestCase):
             self.assertEqual(picks, candidates[:9])
             self.assertEqual(len(set(candidates)), 12)
             self.assertEqual(meta["dual_site"], 12)
+            self.assertEqual(meta["download_passed"], 12)
+            before = {f.name: f.read_bytes() for f in Path(tmp).iterdir()}
+            def partial(x, url, deadline):
+                return dict(x, ms=-1 if url == job.DOWNLOAD_URL and x["idx"] >= 8 else 100)
+
+            with patch.object(job, "real_test", partial), patch.object(job, "backup_previous_nodes") as backup:
+                with self.assertRaisesRegex(SystemExit, "Only 8"):
+                    job.main()
+                backup.assert_not_called()
+            self.assertEqual(before, {f.name: f.read_bytes() for f in Path(tmp).iterdir()})
+
+    @patch.object(job.http.client, "HTTPSConnection")
+    def test_download_requires_full_body(self, connection):
+        conn = connection.return_value
+        r = conn.getresponse.return_value.__enter__.return_value
+        r.status = 200
+        r.getheader.return_value = None
+        r.read1.side_effect = [b"x" * 1024, b""]
+        self.assertEqual(job.probe(20001, job.DOWNLOAD_URL), -1)
+        r.read1.side_effect = lambda size: b"x" * size
+        self.assertGreater(job.probe(20001, job.DOWNLOAD_URL), 0)
+        conn.request.assert_called_with("GET", "/__down?bytes=262144")
+
+    @patch.object(job, "real_test")
+    def test_reject_single_site_and_download_failure(self, test):
+        rows = [dict(node(i), dual_site=i != 0, score=100) for i in range(11)]
+        test.side_effect = lambda x, url, deadline: dict(x, ms=-1 if x["idx"] == 1 else 500)
+        picked = job.choose_defaults(job.download_finalists(rows, None))
+        self.assertEqual({x["idx"] for x in picked}, set(range(2, 11)))
+        self.assertEqual(test.call_count, 10)
+        self.assertTrue(all(x["download_kib_s"] == 512 for x in picked))
+
+    def test_prefer_different_networks_at_similar_quality(self):
+        rows = [dict(node(i), score=100+i, asn=100 if i < 2 else 200, protocol="ss")
+                for i in range(3)]
+        self.assertEqual([x["idx"] for x in job.choose_defaults(rows)], [0, 2, 1])
+
+    def test_history_by_day_not_by_run(self):
+        import json
+        import tempfile
+        from pathlib import Path
+        from datetime import date, timedelta
+
+        today = date(2026, 1, 10)
+        row = dict(node(1), raw="ss://example#label", passed=True, score=0)
+        with tempfile.TemporaryDirectory() as tmp, patch.object(job, "OUTPUT_DIR", tmp):
+            for offset in [7, 1, 0, 0]:
+                row["passed"] = offset != 1
+                history = job.update_history([row], [row], today - timedelta(days=offset))
+                Path(tmp, "nodes-meta.json").write_text(json.dumps({"history": history}))
+            self.assertEqual((row["days"], row["passed_days"]), (2, 1))
+            self.assertNotIn("ss://", json.dumps(history))

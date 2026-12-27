@@ -94,7 +94,7 @@ public class MainActivity extends Activity {
             "https://gh-proxy.com/" + BACKUP_CANDIDATES_RAW
     };
     private static final int SPEED_TEST_THREADS = 16;
-    private static final int SPEED_TCP_TIMEOUT_MS = 450;
+    private static final int SPEED_TCP_TIMEOUT_MS = 900;
     private static final int SPEED_TOTAL_TIMEOUT_SEC = 18;
     private static final int C_BG = 0xFF070D15;
     private static final int C_SURFACE = 0xFF101A27;

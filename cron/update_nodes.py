@@ -3,6 +3,8 @@
 import base64
 import concurrent.futures
 import datetime
+import gzip
+import hashlib
 import http.client
 import json
 import urllib.parse
@@ -19,13 +21,15 @@ import urllib.request
 XRAY = os.environ.get("XRAY_BIN", "cron/bin/xray")
 TEST_URL = "https://www.gstatic.com/generate_204"
 SECOND_URL = "https://cp.cloudflare.com/generate_204"
+DOWNLOAD_BYTES = 256 * 1024
+DOWNLOAD_URL = f"https://speed.cloudflare.com/__down?bytes={DOWNLOAD_BYTES}"
 OUTPUT_DIR = "assets"
 HISTORY_DIR = "nodes-history"
 BJ = datetime.timezone(datetime.timedelta(hours=8))
 SOURCES = {
     "v2free": "https://raw.githubusercontent.com/free-nodes/v2rayfree/main/sub",
-    "aiboboxx": "https://raw.githubusercontent.com/aiboboxx/v2rayfree/main/v2",
-    "mfuu": "https://raw.githubusercontent.com/mfuu/v2ray/master/v2ray",
+    "aiboboxx": "https://raw.githubusercontent.com/aiboboxx/v2rayfree/main/sub",
+    "mfuu": "https://raw.githubusercontent.com/mfuu/v2ray/master/sub",
     "ripao": "https://raw.githubusercontent.com/ripaojiedian/freenode/main/sub",
     "pawdroid": "https://raw.githubusercontent.com/Pawdroid/Free-servers/main/sub",
     "ermaozi": "https://raw.githubusercontent.com/ermaozi/get_subscribe/main/subscribe/v2ray.txt",
@@ -111,6 +115,7 @@ def tcp_open(item, timeout=1.0):
     s.settimeout(timeout)
     try:
         s.connect((item["host"], item["port"]))
+        item["ip"] = s.getpeername()[0]
         return item
     except Exception:
         return None
@@ -125,9 +130,22 @@ def probe(port, url):
     try:
         conn.set_tunnel(target.hostname, 443)
         start = time.monotonic()
-        conn.request("GET", target.path)
+        conn.request("GET", target.path + ("?" + target.query if target.query else ""))
         with conn.getresponse() as response:
-            if response.status != 204:
+            if url == DOWNLOAD_URL:
+                if response.status != 200 or response.getheader("Content-Encoding") not in (None, "identity"):
+                    return -1
+                size = 0
+                while size < DOWNLOAD_BYTES:
+                    if time.monotonic() - start > 5:
+                        return -1
+                    chunk = response.read1(min(16384, DOWNLOAD_BYTES - size))
+                    if not chunk:
+                        return -1
+                    size += len(chunk)
+                if time.monotonic() - start > 5:
+                    return -1
+            elif response.status != 204:
                 return -1
             return max(1, round((time.monotonic() - start) * 1000))
     finally:
@@ -189,11 +207,16 @@ def rank_retests(pool, deadline=None):
     # Separate rounds create fresh tunnels and avoid measuring a warm connection.
     with concurrent.futures.ThreadPoolExecutor(max_workers=12) as ex:
         repeat = list(ex.map(lambda x: real_test(x, TEST_URL, deadline), pool))
+        for first, second in zip(pool, repeat):
+            if not second.get("skipped") and second["ms"] <= 0:
+                first["passed"] = False
         stable = [(a, b) for a, b in zip(pool, repeat) if b["ms"] > 0]
         secondary = list(ex.map(lambda pair: real_test(pair[0], SECOND_URL, deadline), stable))
     ranked = []
     for (first, second), other in zip(stable, secondary):
         a, b, c = first["ms"], second["ms"], other["ms"]
+        if not other.get("skipped"):
+            first["passed"] = c > 0
         jitter = abs(a - b)
         # Bound the secondary penalty so a site outage cannot empty the pool.
         ranked.append(dict(first, ms=round((a + b) / 2), samples_ms=[a, b, c],
@@ -262,6 +285,98 @@ def select_diverse(results, limit, subnet_cap=2, source_cap=0, by_protocol=True)
     return selected[:limit] if by_protocol else sorted(selected[:limit], key=quality)
 
 
+def update_history(pool, ranked, today):
+    """One observation per Beijing day and configuration, ignoring skipped tests."""
+    try:
+        with open(os.path.join(OUTPUT_DIR, "nodes-meta.json"), encoding="utf-8") as f:
+            previous = json.load(f).get("history", {})
+    except (OSError, ValueError):
+        previous = {}
+    recent = {(today - datetime.timedelta(days=i)).isoformat() for i in range(7)}
+    history = {day: values for day, values in previous.items() if day in recent}
+    current = history.setdefault(today.isoformat(), {})
+
+    def identity(item):
+        return hashlib.sha256(item["raw"].split("#", 1)[0].encode()).hexdigest()[:24]
+
+    for item in pool:
+        if "passed" not in item:
+            continue
+        current[identity(item)] = item["passed"]
+    for item in ranked:
+        key = identity(item)
+        samples = [values[key] for values in history.values() if key in values]
+        item.update(days=len(samples), passed_days=sum(samples))
+        # Smoothed rate avoids giving a new endpoint the same weight as 7/7.
+        item["score"] += round(300 * (1 + len(samples) - sum(samples)) / (2 + len(samples)))
+    return history
+
+
+def annotate_networks(items):
+    """Match runner-observed IPv4 addresses locally against the sorted IPtoASN feed."""
+    pending = sorted((socket.inet_aton(x["ip"]), i) for i, x in enumerate(items) if x.get("ip"))
+    if not pending:
+        return
+    pos = 0
+    try:
+        request = urllib.request.Request("https://iptoasn.com/data/ip2asn-v4.tsv.gz",
+                                         headers={"User-Agent": "NovaProxy/1.0 (https://github.com/llychao/nova-proxy)"})
+        with urllib.request.urlopen(request, timeout=8) as r, \
+                gzip.GzipFile(fileobj=r) as rows:
+            for row in rows:
+                low, high, asn, country, _ = row.split(b"\t", 4)
+                end = socket.inet_aton(high.decode())
+                while pos < len(pending) and pending[pos][0] <= end:
+                    ip, idx = pending[pos]
+                    if ip >= socket.inet_aton(low.decode()) and asn != b"0":
+                        items[idx].update(asn=int(asn), country=country.decode())
+                    pos += 1
+                if pos == len(pending):
+                    break
+    except (OSError, EOFError, ValueError, http.client.HTTPException) as e:
+        print(f"IPtoASN unavailable: {type(e).__name__}", flush=True)
+
+
+def choose_defaults(items):
+    # Soft penalties avoid selecting very slow nodes solely for diversity.
+    remaining = list(items)
+    picked = []
+    weights = {"protocol": 60, "source": 80, "asn": 120, "country": 40, "subnet": 180}
+
+    def cost(item):
+        return item["score"] + sum(weight for other in picked for field, weight in weights.items()
+                                   if item.get(field) and item[field] == other.get(field))
+
+    while remaining and len(picked) < 9:
+        best = min(remaining, key=cost)
+        picked.append(best)
+        remaining.remove(best)
+    return picked
+
+
+def download_finalists(ranked, deadline):
+    dual = [item for item in ranked if item["dual_site"]]
+    finalists = select_diverse(dual, 60, subnet_cap=2, source_cap=20)
+    passed = []
+    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as ex:
+        tests = ex.map(lambda x: real_test(x, DOWNLOAD_URL, deadline), finalists)
+        for item, result in zip(finalists, tests):
+            if result.get("skipped"):
+                continue
+            elapsed = result["ms"]
+            item["download_ms"] = elapsed
+            if elapsed <= 0:
+                item["score"] += 2500
+                continue
+            item["download_kib_s"] = round(DOWNLOAD_BYTES * 1000 / 1024 / elapsed)
+            item["score"] += elapsed // 2
+            item["subnet"] = item.get("ip", "").rsplit(".", 2)[0]
+            passed.append(item)
+    if passed:
+        annotate_networks(passed)
+    return passed
+
+
 def main():
     start = time.monotonic()
     os.makedirs(OUTPUT_DIR, exist_ok=True)
@@ -296,14 +411,17 @@ def main():
                 print(f"OK {item['ms']} {item['name'][:40]}", flush=True)
     pool = select_diverse(results, 300, subnet_cap=3, source_cap=100)
     ranked = rank_retests(pool, start + 25 * 60)
-    # Protocol rotation is useful for local testing, but should never force
-    # a slow protocol into the small default list.
-    picked = select_diverse(ranked, 9, subnet_cap=1, source_cap=3, by_protocol=False)
+    history = update_history(pool, ranked, datetime.datetime.now(BJ).date())
+    finalists = download_finalists(ranked, start + 27 * 60)
+    picked = choose_defaults(finalists)
     if len(picked) < 9:
-        sys.exit(f"Only {len(picked)} stable endpoints; keeping previous snapshots")
-    candidates = select_diverse(ranked, 240, subnet_cap=2, source_cap=80)
-    # Keep the default nine available for local retesting, even after cap fallback.
-    candidates = (picked + [x for x in candidates if x not in picked])[:240]
+        sys.exit(f"Only {len(picked)} dual-site endpoints passed download; keeping previous snapshots")
+    # Exhaust dual-site candidates before filling remaining slots with Google-only backups.
+    candidates = list(picked)
+    picked_ids = {x["idx"] for x in picked}
+    for dual in (True, False):
+        group = [x for x in ranked if x["dual_site"] == dual and x["idx"] not in picked_ids]
+        candidates.extend(select_diverse(group, 240 - len(candidates), subnet_cap=2, source_cap=80))
     backup_previous_nodes()
     with open(os.path.join(OUTPUT_DIR, "nodes.txt"), "w", encoding="utf-8") as f:
         for item in picked:
@@ -315,6 +433,10 @@ def main():
         "updated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "test_url": TEST_URL,
         "secondary_url": SECOND_URL,
+        "download_url": DOWNLOAD_URL,
+        "download_tested": sum("download_ms" in x for x in ranked),
+        "download_passed": len(finalists),
+        "history": history,
         "retest_pool": len(pool),
         "stable": len(ranked),
         "dual_site": sum(x["dual_site"] for x in ranked),
@@ -324,6 +446,9 @@ def main():
         "picked": [{
             "name": item["name"], "host": item["host"], "port": item["port"],
             "protocol": item.get("protocol", ""), "source": item.get("source", ""),
+            "download_kib_s": item["download_kib_s"], "download_ms": item["download_ms"],
+            "asn": item.get("asn"), "country": item.get("country"),
+            "days": item["days"], "passed_days": item["passed_days"],
             "latency_ms": item["ms"], "samples_ms": item["samples_ms"],
             "jitter_ms": item["jitter_ms"], "dual_site": item["dual_site"],
         } for item in picked],
