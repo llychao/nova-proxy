@@ -4,6 +4,7 @@ import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
+import android.content.Context;
 import android.content.Intent;
 import android.net.VpnService;
 import android.os.Build;
@@ -76,6 +77,17 @@ public class VpnDnsService extends VpnService {
         VpnDnsService inst = sInstance;
         if (inst != null) {
             try { inst.protect(s); } catch (Exception ignored) {}
+        }
+    }
+
+    /** 立即停止服务并通知界面；不依赖系统异步 stopService 的调度。 */
+    public static void stop(Context context) {
+        VpnDnsService inst = sInstance;
+        if (inst != null) {
+            inst.shutdown();
+        }
+        if (context != null) {
+            try { context.stopService(new Intent(context, VpnDnsService.class)); } catch (Exception ignored) {}
         }
     }
 
@@ -453,15 +465,16 @@ public class VpnDnsService extends VpnService {
         shutDownNotified = true;
         running = false;
         sRunning = false;
+        if (notify) broadcastState(false, "GitHub 加速已停止");
         // 先关闭 VPN 接口本身，唤醒阻塞在隧道 read 上的线程；
         // 此时再同步关闭 FileInputStream 可能等待读线程退出，导致 onDestroy 卡住。
         ParcelFileDescriptor fd = vpnFd;
         vpnFd = null;
         try { if (fd != null) fd.close(); } catch (Exception ignored) {}
+        if (tunnelThread != null) tunnelThread.interrupt();
         if (dnsPool != null) dnsPool.shutdownNow();
         if (sInstance == this) sInstance = null;
         try { stopForeground(true); } catch (Exception ignored) {}
-        if (notify) broadcastState(false, "GitHub 加速已停止");
         stopSelf();
     }
 

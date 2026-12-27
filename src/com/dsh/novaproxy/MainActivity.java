@@ -1540,8 +1540,10 @@ public class MainActivity extends Activity {
     private void toggleGithubAccel() {
         if (ProxyVpnService.isRunning()) return;
         if (VpnDnsService.isRunning()) {
-            stopService(new Intent(this, VpnDnsService.class));
             statusView.setText("正在停止 GitHub 加速…");
+            VpnDnsService.stop(this);
+            statusView.setText("GitHub 加速已停止");
+            updateGithubUi();
             return;
         }
         Intent prepare = VpnService.prepare(this);
@@ -1562,9 +1564,11 @@ public class MainActivity extends Activity {
         githubAccelBtn.postDelayed(() -> {
             updateGithubUi();
             if (statusView != null) {
-                statusView.setText(VpnDnsService.isRunning()
-                        ? "GitHub 加速已开启（仅接管 DNS，其他网站直连）"
-                        : "正在启动 GitHub 加速…");
+                if (VpnDnsService.isRunning()) {
+                    statusView.setText("GitHub 加速已开启（仅接管 DNS，其他网站直连）");
+                } else if (!ProxyVpnService.isRunning()) {
+                    statusView.setText("未连接");
+                }
             }
         }, 700);
     }

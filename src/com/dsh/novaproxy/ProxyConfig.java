@@ -262,7 +262,7 @@ public final class ProxyConfig {
         final boolean gh = githubHosts != null && !githubHosts.isEmpty();
         StringBuilder sb = new StringBuilder();
         sb.append("{\"log\":{\"loglevel\":\"warning\"},");
-        sb.append("\"inbounds\":[{\"tag\":\"tun\",\"protocol\":\"tun\",\"settings\":{\"name\":\"xray0\",\"MTU\":1500,\"userLevel\":8},\"sniffing\":{\"enabled\":true,\"destOverride\":[\"http\",\"tls\",\"quic\"]}},");
+        sb.append("\"inbounds\":[{\"tag\":\"tun\",\"protocol\":\"tun\",\"settings\":{\"name\":\"xray0\",\"MTU\":1500,\"userLevel\":8},\"sniffing\":{\"enabled\":true,\"destOverride\":[\"http\",\"tls\",\"quic\"],\"routeOnly\":true}},");
         sb.append("{\"tag\":\"local-http\",\"listen\":\"127.0.0.1\",\"port\":").append(LOCAL_HTTP_PORT).append(",\"protocol\":\"http\",\"settings\":{\"allowTransparent\":false}}],");
         sb.append("\"outbounds\":[");
         sb.append(outbound(n));
