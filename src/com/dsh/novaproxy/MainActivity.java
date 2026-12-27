@@ -12,6 +12,7 @@ import android.content.res.ColorStateList;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
+import android.text.TextUtils;
 import android.graphics.Color;
 import android.graphics.drawable.Drawable;
 import android.net.VpnService;
@@ -1023,6 +1024,25 @@ public class MainActivity extends Activity {
                 + (timedOut ? "（部分候选超时）" : ""));
     }
 
+    private List<String> getSavedManualNodes() {
+        List<String> out = new ArrayList<>();
+        String raw = prefs.getString("manual_nodes", "");
+        for (String line : raw.split("\n")) {
+            String v = line.trim();
+            if (!v.isEmpty() && !out.contains(v)) out.add(v);
+        }
+        return out;
+    }
+
+    private void saveSavedManualNodes(List<String> list) {
+        StringBuilder sb = new StringBuilder();
+        for (String raw : list) {
+            if (sb.length() > 0) sb.append('\n');
+            sb.append(raw);
+        }
+        prefs.edit().putString("manual_nodes", sb.toString()).apply();
+    }
+
     private void showAddNodeDialog() {
         final Dialog dialog = new Dialog(this);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
@@ -1061,8 +1081,9 @@ public class MainActivity extends Activity {
         title.setIncludeFontPadding(false);
         titleCol.addView(title);
 
+        final List<String> savedManual = getSavedManualNodes();
         TextView subtitle = new TextView(this);
-        subtitle.setText("粘贴节点链接或 Base64 节点文本，仅加入当前节点列表");
+        subtitle.setText("粘贴节点链接或 Base64 节点文本；已保存 " + savedManual.size() + " 个，可一键导入");
         subtitle.setTextSize(10.5f);
         subtitle.setTextColor(C_MUTED);
         LinearLayout.LayoutParams subLp = new LinearLayout.LayoutParams(
@@ -1128,6 +1149,10 @@ public class MainActivity extends Activity {
         input.setMaxLines(9);
         input.setBackground(rounded(0xFF0B141F, 0xFF243A54, dp(16)));
         input.setPadding(dp(14), dp(12), dp(14), dp(12));
+        if (!savedManual.isEmpty()) {
+            input.setText(TextUtils.join("\n", savedManual));
+            input.setSelection(input.getText().length());
+        }
         LinearLayout.LayoutParams inputLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         inputLp.setMargins(0, dp(10), 0, 0);
@@ -1177,8 +1202,50 @@ public class MainActivity extends Activity {
         cancel.setOnClickListener(v -> dialog.dismiss());
         LinearLayout.LayoutParams cancelLp = new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        cancelLp.setMargins(0, 0, dp(5), 0);
+        cancelLp.setMargins(0, 0, dp(3), 0);
         buttons.addView(cancel, cancelLp);
+
+        final TextView importSaved = new TextView(this);
+        importSaved.setText("一键导入");
+        importSaved.setTextSize(12);
+        importSaved.setTextColor(0xFFB5C7DD);
+        importSaved.setGravity(Gravity.CENTER);
+        importSaved.setPadding(0, dp(11), 0, dp(11));
+        importSaved.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33FFFFFF),
+                rounded(C_SURFACE_HI, C_BORDER, dp(14)), null));
+        LinearLayout.LayoutParams importLp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        importLp.setMargins(dp(3), 0, dp(3), 0);
+        buttons.addView(importSaved, importLp);
+        importSaved.setOnClickListener(v -> {
+            List<String> saved = getSavedManualNodes();
+            if (saved.isEmpty()) {
+                error.setText("还没有保存的手动节点，请先添加");
+                error.setVisibility(View.VISIBLE);
+                return;
+            }
+            List<String> merged = new ArrayList<>();
+            int added = 0;
+            for (ProxyConfig.Node cur : nodes) merged.add(cur.raw);
+            for (String raw : saved) {
+                if (!merged.contains(raw)) {
+                    merged.add(raw);
+                    added++;
+                }
+            }
+            if (added == 0) {
+                statusView.setText("已保存的手动节点都在当前列表中");
+                dialog.dismiss();
+                return;
+            }
+            StringBuilder sb = new StringBuilder();
+            for (String raw : merged) sb.append(raw).append('\n');
+            boolean backupMode = prefs.getBoolean("backup_mode", false);
+            prefs.edit().putString("nodes", sb.toString()).apply();
+            setNodes(sb.toString(), false, backupMode);
+            statusView.setText("已一键导入 " + added + " 个手动节点");
+            dialog.dismiss();
+        });
 
         final TextView add = new TextView(this);
         add.setText("添加");
@@ -1191,7 +1258,7 @@ public class MainActivity extends Activity {
                 gradientBg(new int[]{0xFF2E7CF6, 0xFF46C4FF}, 0x5549F0FF, dp(14)), null));
         LinearLayout.LayoutParams addLp = new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        addLp.setMargins(dp(5), 0, 0, 0);
+        addLp.setMargins(dp(3), 0, 0, 0);
         buttons.addView(add, addLp);
         add.setOnClickListener(v -> {
             String text = input.getText().toString().trim();
@@ -1226,6 +1293,11 @@ public class MainActivity extends Activity {
             StringBuilder sb = new StringBuilder();
             for (ProxyConfig.Node cur : nodes) sb.append(cur.raw).append('\n');
             for (String raw : additions) sb.append(raw).append('\n');
+            List<String> savedManualNow = getSavedManualNodes();
+            for (String raw : additions) {
+                if (!savedManualNow.contains(raw)) savedManualNow.add(raw);
+            }
+            saveSavedManualNodes(savedManualNow);
             String merged = sb.toString();
             boolean backupMode = prefs.getBoolean("backup_mode", false);
             prefs.edit().putString("nodes", merged).apply();
