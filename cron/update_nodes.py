@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
-"""Fetch free share links, test each with Xray, and publish the fastest 9 nodes."""
+"""Fetch free share links, test each with Xray, and publish stable nodes for mobile retesting."""
 import base64
 import concurrent.futures
 import datetime
+import http.client
 import json
+import urllib.parse
 import os
 import re
 import shutil
@@ -16,6 +18,7 @@ import urllib.request
 
 XRAY = os.environ.get("XRAY_BIN", "cron/bin/xray")
 TEST_URL = "https://www.gstatic.com/generate_204"
+SECOND_URL = "https://cp.cloudflare.com/generate_204"
 OUTPUT_DIR = "assets"
 HISTORY_DIR = "nodes-history"
 BJ = datetime.timezone(datetime.timedelta(hours=8))
@@ -115,7 +118,25 @@ def tcp_open(item, timeout=1.0):
         s.close()
 
 
-def real_test(item):
+def probe(port, url):
+    # Explicit CONNECT prevents NO_PROXY from bypassing the node.
+    target = urllib.parse.urlsplit(url)
+    conn = http.client.HTTPSConnection("127.0.0.1", port, timeout=5)
+    try:
+        conn.set_tunnel(target.hostname, 443)
+        start = time.monotonic()
+        conn.request("GET", target.path)
+        with conn.getresponse() as response:
+            if response.status != 204:
+                return -1
+            return max(1, round((time.monotonic() - start) * 1000))
+    finally:
+        conn.close()
+
+
+def real_test(item, url=TEST_URL, deadline=None):
+    if deadline is not None and time.monotonic() >= deadline:
+        return dict(item, ms=-1, skipped=True)
     idx = item["idx"]
     port = 20000 + (idx % 20000)
     cfg = item["cfg"]
@@ -146,17 +167,7 @@ def real_test(item):
                 s.close()
                 time.sleep(0.05)
         if ready:
-            t = time.time()
-            op = urllib.request.build_opener(urllib.request.ProxyHandler({
-                "http": f"http://127.0.0.1:{port}", "https": f"http://127.0.0.1:{port}",
-            }))
-            try:
-                r = op.open(TEST_URL, timeout=7)
-                r.read(1)
-                r.close()
-                ms = int((time.time() - t) * 1000)
-            except Exception:
-                pass
+            ms = probe(port, url)
     except Exception:
         pass
     finally:
@@ -166,21 +177,42 @@ def real_test(item):
                 proc.wait(1)
             except Exception:
                 proc.kill()
+                proc.wait()
         try:
             os.unlink(f.name)
         except Exception:
             pass
-    item["ms"] = ms
-    return item
+    return dict(item, ms=ms)
 
 
-def select_diverse(results, limit, subnet_cap=2, source_cap=0):
+def rank_retests(pool, deadline=None):
+    # Separate rounds create fresh tunnels and avoid measuring a warm connection.
+    with concurrent.futures.ThreadPoolExecutor(max_workers=12) as ex:
+        repeat = list(ex.map(lambda x: real_test(x, TEST_URL, deadline), pool))
+        stable = [(a, b) for a, b in zip(pool, repeat) if b["ms"] > 0]
+        secondary = list(ex.map(lambda pair: real_test(pair[0], SECOND_URL, deadline), stable))
+    ranked = []
+    for (first, second), other in zip(stable, secondary):
+        a, b, c = first["ms"], second["ms"], other["ms"]
+        jitter = abs(a - b)
+        # Bound the secondary penalty so a site outage cannot empty the pool.
+        ranked.append(dict(first, ms=round((a + b) / 2), samples_ms=[a, b, c],
+                           jitter_ms=jitter, score=max(a, b) + jitter + (min(c, 2000) // 4 if c > 0 else 500),
+                           dual_site=c > 0))
+    return sorted(ranked, key=quality)
+
+
+def quality(item):
+    return item.get("score", item["ms"])
+
+
+def select_diverse(results, limit, subnet_cap=2, source_cap=0, by_protocol=True):
     """Round-robin across protocols so one family (e.g. SS) cannot dominate."""
     buckets = {}
     for item in results:
-        buckets.setdefault(item.get("protocol", "?"), []).append(item)
+        buckets.setdefault(item.get("protocol", "?") if by_protocol else "all", []).append(item)
     for bucket in buckets.values():
-        bucket.sort(key=lambda x: x["ms"])
+        bucket.sort(key=quality)
     priority = ["vless", "vmess", "trojan", "ss"]
     order = [p for p in priority if p in buckets] + [p for p in buckets if p not in priority]
     queues = [buckets[p] for p in order]
@@ -223,16 +255,16 @@ def select_diverse(results, limit, subnet_cap=2, source_cap=0):
             break
     if len(selected) < limit:
         source_cap = 0
-        for item in sorted(results, key=lambda x: x["ms"]):
+        for item in sorted(results, key=quality):
             if len(selected) >= limit:
                 break
             take(item, max(4, subnet_cap * 2))
-    return selected[:limit]
+    return selected[:limit] if by_protocol else sorted(selected[:limit], key=quality)
 
 
 def main():
+    start = time.monotonic()
     os.makedirs(OUTPUT_DIR, exist_ok=True)
-    backup_previous_nodes()
     seen = set()
     line_source = {}
     lines = []
@@ -255,23 +287,24 @@ def main():
         opened = [x for x in ex.map(tcp_open, configs) if x]
     print(f"tcp open: {len(opened)}", flush=True)
     results = []
+    tested = 0
     with concurrent.futures.ThreadPoolExecutor(max_workers=12) as ex:
-        for item in ex.map(real_test, opened):
-            if item["ms"] >= 0:
+        for item in ex.map(lambda x: real_test(x, TEST_URL, start + 18 * 60), opened):
+            tested += int(not item.get("skipped"))
+            if item["ms"] > 0:
                 results.append(item)
                 print(f"OK {item['ms']} {item['name'][:40]}", flush=True)
-    results.sort(key=lambda x: x["ms"])
-    picked = select_diverse(results, 9, subnet_cap=1)
-    if not picked:
-        print("No working nodes; keeping previous nodes.txt", file=sys.stderr)
-        sys.exit(1)
-
-    # Larger, diversified candidate pool: the GitHub runner network is not the
-    # user's mobile network, so the App re-tests these locally and keeps the
-    # fastest reachable 9. Round-robin by protocol, max 2 per IPv4 /16, and
-    # cap each source at 1/3 of the pool to avoid one provider dominating.
-    candidates = select_diverse(results, 240, subnet_cap=2, source_cap=80)
-
+    pool = select_diverse(results, 300, subnet_cap=3, source_cap=100)
+    ranked = rank_retests(pool, start + 25 * 60)
+    # Protocol rotation is useful for local testing, but should never force
+    # a slow protocol into the small default list.
+    picked = select_diverse(ranked, 9, subnet_cap=1, source_cap=3, by_protocol=False)
+    if len(picked) < 9:
+        sys.exit(f"Only {len(picked)} stable endpoints; keeping previous snapshots")
+    candidates = select_diverse(ranked, 240, subnet_cap=2, source_cap=80)
+    # Keep the default nine available for local retesting, even after cap fallback.
+    candidates = (picked + [x for x in candidates if x not in picked])[:240]
+    backup_previous_nodes()
     with open(os.path.join(OUTPUT_DIR, "nodes.txt"), "w", encoding="utf-8") as f:
         for item in picked:
             f.write(item["raw"].strip() + "\n")
@@ -281,19 +314,24 @@ def main():
     meta = {
         "updated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "test_url": TEST_URL,
-        "tested": len(opened),
+        "secondary_url": SECOND_URL,
+        "retest_pool": len(pool),
+        "stable": len(ranked),
+        "dual_site": sum(x["dual_site"] for x in ranked),
+        "tested": tested,
         "working": len(results),
         "candidate_count": len(candidates),
         "picked": [{
             "name": item["name"], "host": item["host"], "port": item["port"],
             "protocol": item.get("protocol", ""), "source": item.get("source", ""),
-            "latency_ms": item["ms"],
+            "latency_ms": item["ms"], "samples_ms": item["samples_ms"],
+            "jitter_ms": item["jitter_ms"], "dual_site": item["dual_site"],
         } for item in picked],
     }
     with open(os.path.join(OUTPUT_DIR, "nodes-meta.json"), "w", encoding="utf-8") as f:
         json.dump(meta, f, ensure_ascii=False, indent=2)
         f.write("\n")
-    print(f"picked {len(picked)} nodes; candidates {len(candidates)}; best {picked[0]['ms']} ms", flush=True)
+    print(f"picked {len(picked)} nodes; candidates {len(candidates)}; first {picked[0]['ms']} ms", flush=True)
 
 
 if __name__ == "__main__":

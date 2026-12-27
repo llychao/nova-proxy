@@ -24,12 +24,18 @@
 
 - 仓库：`https://github.com/llychao/nova-proxy`
 - GitHub Actions 每天北京时间 04:00 拉取公开订阅、TCP 预检并用 Xray 真实测速，直接更新 `main` 分支的：
-  - `assets/nodes.txt`：最快 9 个节点，也是 APK 的初始默认节点；
-  - `assets/candidates.txt`：约 240 个多样化候选节点；“更新备选”会拉取它，在手机本地测速后选最快 9 个；
+  - `assets/nodes.txt`：按稳定性评分选出的 9 个节点，也是 APK 的初始默认节点；
+  - `assets/candidates.txt`：最多 240 个多样化候选节点；“备选节点 → 候选池本地测速”会拉取它，在手机本地测速后选最快 9 个；
   - `assets/nodes-meta.json`：更新时间、测速统计和 top9 摘要，仅用于状态查看，App 不依赖它。
   - `nodes-history/nodesYYYYMMDD.txt`：覆盖前的旧节点备份，只保留最近 3 个日期文件；同一天多次运行会覆盖同一日期文件。
 - `assets/backup_nodes.txt`：APK 内置的最后兜底节点。
 - App 在线更新地址：`https://raw.githubusercontent.com/llychao/nova-proxy/main/assets/candidates.txt`（App 内带 ghproxy 镜像兜底）。
+
+### 移动数据下怎样选节点
+
+关闭 Wi-Fi，在实际使用的移动网络上点「备选节点 → 候选池本地测速」。远程 Top9 反映 GitHub 运行器的网络情况，换运营商或切换 Wi-Fi 后可以重新本地测速。
+
+定时任务先用 Xray 请求 Google 204，从初筛结果中按协议、来源和网段选最多 300 个节点。每个节点重新建立连接再测 Google，连续两轮都返回 204 才进入候选池。第三轮访问 Cloudflare 204。评分为两次 Google 耗时的较大值加两次耗时差，再加 Cloudflare 耗时的四分之一（最多 500 毫秒，失败也加 500 毫秒），越低越好。Top9 优先分散来源和网段，不强制凑齐协议。稳定端点不足 9 个时保留上次结果。元数据 samples_ms 依次记录三轮耗时，-1 表示未成功。测试衡量连接延迟，不测下载带宽。
 
 ## 安装与使用
 
