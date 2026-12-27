@@ -105,7 +105,7 @@ public class MainActivity extends Activity {
     private static final int C_ROSE = 0xFFFF8092;
     private SharedPreferences prefs;
     private final List<SubOption> subOptions = new ArrayList<>();
-    private TextView statusView, infoView, heroState, heroChip, nodeHeaderView, nodeCountView;
+    private TextView statusView, infoView, heroState, heroChip, nodeHeaderView, nodeCountView, clearBtn;
     private View heroDot;
     private TextView updateBtn, connectBtn, testBtn, backupBtn, manualBtn, speedBtn;
     private TextView githubAccelBtn;
@@ -491,15 +491,31 @@ public class MainActivity extends Activity {
         nodeHeaderView.setTextColor(C_TEXT);
         nodeHeaderView.setTypeface(Typeface.DEFAULT_BOLD);
         nodeHeaderRow.addView(nodeHeaderView);
-        nodeHeaderRow.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
 
         nodeCountView = new TextView(this);
-        nodeCountView.setText("0 个");
         nodeCountView.setTextSize(9.5f);
         nodeCountView.setTextColor(0xFF8FC4FF);
         nodeCountView.setPadding(dp(8), dp(3), dp(8), dp(3));
         nodeCountView.setBackground(rounded(0xFF14273F, 0xFF28486D, dp(20)));
-        nodeHeaderRow.addView(nodeCountView);
+        LinearLayout.LayoutParams countLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        countLp.leftMargin = dp(8);
+        nodeHeaderRow.addView(nodeCountView, countLp);
+        nodeHeaderRow.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
+
+        clearBtn = new TextView(this);
+        clearBtn.setText("一键清空");
+        clearBtn.setTextSize(11.5f);
+        clearBtn.setTextColor(C_ROSE);
+        clearBtn.setGravity(Gravity.CENTER);
+        clearBtn.setMinHeight(dp(36));
+        clearBtn.setPadding(dp(14), 0, dp(14), 0);
+        clearBtn.setBackground(new RippleDrawable(ColorStateList.valueOf(0x44FF8092),
+                rounded(0xFF291B27, 0xFF553042, dp(13)), null));
+        clearBtn.setContentDescription("清空当前列表，保留手动保存的节点");
+        clearBtn.setOnClickListener(v -> clearCurrentNodes());
+        nodeHeaderRow.addView(clearBtn);
+        updateNodeCount();
         root.addView(nodeHeaderRow, nodeRowLp);
 
         listView = new ListView(this);
@@ -791,12 +807,29 @@ public class MainActivity extends Activity {
         return out;
     }
 
+    private void updateNodeCount() {
+        nodeCountView.setText(nodes.size() + " 个");
+        clearBtn.setEnabled(!nodes.isEmpty());
+        clearBtn.setAlpha(nodes.isEmpty() ? 0.4f : 1f);
+    }
+
+    private void clearCurrentNodes() {
+        if (nodes.isEmpty()) return;
+        ++nodeGeneration;
+        nodes.clear();
+        selectedRaw = "";
+        NodeListStorage.clearCurrent(prefs);
+        adapter.notifyDataSetChanged();
+        updateNodeCount();
+        statusView.setText("列表已清空，可在「手动添加」中一键导入已保存节点");
+    }
+
     private void loadInitialNodes() {
         final int gen = ++nodeGeneration;
         new Thread(() -> {
-            String saved = prefs.getString("nodes", "");
-            boolean fresh = false;
-            if (saved.isEmpty()) {
+            String saved = NodeListStorage.loadCurrent(prefs);
+            final boolean fresh = saved == null;
+            if (fresh) {
                 try {
                     InputStream is = getAssets().open("nodes.txt");
                     ByteArrayOutputStream bos = new ByteArrayOutputStream();
@@ -805,18 +838,17 @@ public class MainActivity extends Activity {
                     while ((n = is.read(buf)) > 0) bos.write(buf, 0, n);
                     is.close();
                     saved = new String(bos.toByteArray(), "UTF-8");
-                    fresh = true;
                 } catch (Exception e) {
                     saved = "";
                 }
             }
             final String loaded = saved;
-            if (fresh && !loaded.isEmpty()) prefs.edit().putString("nodes", loaded).apply();
             final ParsedNodes parsed = parseUsable(loaded);
             final boolean backup = prefs.getBoolean("backup_mode", false);
             final String savedSelection = prefs.getString("selected", "");
             runOnUiThread(() -> {
-                if (isFinishing() || gen != nodeGeneration) return;
+                if (isFinishing() || isDestroyed() || gen != nodeGeneration) return;
+                if (fresh && !loaded.isEmpty()) prefs.edit().putString("nodes", loaded).apply();
                 selectedRaw = savedSelection;
                 applyNodes(parsed, false, backup);
             });
@@ -834,13 +866,19 @@ public class MainActivity extends Activity {
         }
         backupBtn.setEnabled(false);
         backupBtn.setAlpha(0.5f);
+        final int gen = nodeGeneration;
         statusView.setText("正在获取在线备选候选节点…");
         new Thread(() -> {
             String fetched = fetchOnlineBackup(BACKUP_CANDIDATES_SOURCES);
             if (fetched == null) fetched = fetchOnlineBackup(BACKUP_NODES_SOURCES);
             final String online = fetched;
             runOnUiThread(() -> {
-                if (isFinishing()) return;
+                if (isFinishing() || isDestroyed()) return;
+                if (gen != nodeGeneration) {
+                    backupBtn.setEnabled(true);
+                    backupBtn.setAlpha(1f);
+                    return;
+                }
                 if (online != null && !online.trim().isEmpty()) {
                     ParsedNodes parsed = parseUsable(online);
                     if (!parsed.usable.isEmpty()) {
@@ -949,6 +987,7 @@ public class MainActivity extends Activity {
     private void loadRemoteTopNodes() {
         backupBtn.setEnabled(false);
         backupBtn.setAlpha(0.5f);
+        final int gen = nodeGeneration;
         statusView.setText("正在获取远程 Top9…");
         new Thread(() -> {
             String fetched = fetchOnlineBackup(BACKUP_NODES_SOURCES);
@@ -956,6 +995,7 @@ public class MainActivity extends Activity {
                 if (isFinishing()) return;
                 backupBtn.setEnabled(true);
                 backupBtn.setAlpha(1f);
+                if (isDestroyed() || gen != nodeGeneration) return;
                 if (fetched == null || fetched.trim().isEmpty()) {
                     loadBundledBackupNodes();
                     statusView.setText("远程 Top9 获取失败，已载入内置备选节点");
@@ -1017,6 +1057,7 @@ public class MainActivity extends Activity {
     }
 
     private void runSpeedTest(final List<ProxyConfig.Node> snapshot, final boolean forBackup) {
+        final int gen = nodeGeneration;
         speedTesting = true;
         speedBtn.setEnabled(false);
         speedBtn.setAlpha(0.5f);
@@ -1047,7 +1088,7 @@ public class MainActivity extends Activity {
                     int step = Math.max(1, total / 8);
                     if (d == 1 || d == total || d % step == 0) {
                         runOnUiThread(() -> {
-                            if (!isFinishing() && speedTesting) {
+                            if (!isFinishing() && !isDestroyed() && gen == nodeGeneration && speedTesting) {
                                 statusView.setText("正在测速（TCP 预检 + 真实延迟）… " + d + "/" + total);
                             }
                         });
@@ -1063,6 +1104,16 @@ public class MainActivity extends Activity {
             pool.shutdownNow();
             final boolean timedOut = !finished;
             runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                speedTesting = false;
+                speedBtn.setEnabled(true);
+                speedBtn.setAlpha(1f);
+                speedBtn.setText("自动测速");
+                if (forBackup) {
+                    backupBtn.setEnabled(true);
+                    backupBtn.setAlpha(1f);
+                }
+                if (gen != nodeGeneration) return;
                 if (forBackup) finishBackupSpeedTest(results, timedOut, snapshot);
                 else finishSpeedTest(results, timedOut);
             });
@@ -1098,10 +1149,6 @@ public class MainActivity extends Activity {
 
     private void finishSpeedTest(Map<String, Integer> results, boolean timedOut) {
         if (isFinishing()) return;
-        speedTesting = false;
-        speedBtn.setEnabled(true);
-        speedBtn.setAlpha(1f);
-        speedBtn.setText("自动测速");
         int matched = 0;
         for (ProxyConfig.Node n : nodes) {
             Integer ms = results.get(n.raw);
@@ -1147,12 +1194,6 @@ public class MainActivity extends Activity {
     private void finishBackupSpeedTest(Map<String, Integer> results, boolean timedOut,
                                        List<ProxyConfig.Node> snapshot) {
         if (isFinishing()) return;
-        speedTesting = false;
-        speedBtn.setEnabled(true);
-        speedBtn.setAlpha(1f);
-        speedBtn.setText("自动测速");
-        backupBtn.setEnabled(true);
-        backupBtn.setAlpha(1f);
         List<ProxyConfig.Node> working = new ArrayList<>();
         for (ProxyConfig.Node n : snapshot) {
             Integer ms = results.get(n.raw);
@@ -1491,7 +1532,7 @@ public class MainActivity extends Activity {
         }
         adapter.notifyDataSetChanged();
         nodeHeaderView.setText(backup ? "备选节点" : "节点列表");
-        nodeCountView.setText(nodes.size() + " 个");
+        updateNodeCount();
         if (selected >= 0) {
             listView.setSelection(selected);
         }
@@ -1501,7 +1542,7 @@ public class MainActivity extends Activity {
             statusView.setText("订阅更新成功：可用 " + nodes.size() + " 个" + (skipped > 0 ? "，忽略 " + skipped + " 个不支持/无效节点" : ""));
         } else {
             if (!ProxyVpnService.isRunning() && !VpnDnsService.isRunning()) {
-                statusView.setText(nodes.isEmpty() ? "没有可用节点，请更新订阅" : "共 " + nodes.size() + " 个可用节点");
+                statusView.setText(nodes.isEmpty() ? "列表为空，可更新订阅或从「手动添加」一键导入" : "共 " + nodes.size() + " 个可用节点");
             }
         }
     }
@@ -1753,7 +1794,7 @@ public class MainActivity extends Activity {
                 runOnUiThread(() -> {
                     updateBtn.setEnabled(true);
                     updateBtn.setText("更新订阅");
-                    if (isFinishing() || gen != nodeGeneration) return;
+                    if (isFinishing() || isDestroyed() || gen != nodeGeneration) return;
                     if (!valid || parsed.usable.isEmpty()) {
                         statusView.setText("订阅没有可用节点，已保留当前列表");
                         return;
@@ -1767,7 +1808,7 @@ public class MainActivity extends Activity {
                 runOnUiThread(() -> {
                     updateBtn.setEnabled(true);
                     updateBtn.setText("更新订阅");
-                    if (isFinishing() || gen != nodeGeneration) return;
+                    if (isFinishing() || isDestroyed() || gen != nodeGeneration) return;
                     statusView.setText("订阅更新失败，请检查网络或订阅地址");
                 });
             }
@@ -1938,6 +1979,7 @@ public class MainActivity extends Activity {
             }
         }
         if (index < 0) return;
+        ++nodeGeneration;
         nodes.remove(index);
         boolean wasManual = false;
         List<String> manual = getSavedManualNodes();
@@ -1955,7 +1997,7 @@ public class MainActivity extends Activity {
         }
         prefs.edit().putString("nodes", sb.toString()).apply();
         adapter.notifyDataSetChanged();
-        nodeCountView.setText(nodes.size() + " 个");
+        updateNodeCount();
         statusView.setText("已删除节点" + (wasManual ? "，并同步移除手动保存节点" : ""));
     }
 
