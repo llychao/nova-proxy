@@ -9,7 +9,7 @@
 - 点“备选节点”可选择：① 直接拉取 `main/assets/nodes.txt` 的远程 Top9 立即使用；② 拉取 `candidates.txt` 后在手机本地真实测速选最快 9 个；③ 使用 APK 内置兜底节点。
 - 节点列表选择，支持 `vless / vmess / trojan / shadowsocks`，支持 TCP、WebSocket、gRPC，TLS / Reality、SNI、flow、指纹等常见参数。
 - 标题栏「自动测速」：先用 TCP 端口预检快速排除不可达节点，再通过 Xray 对通过预检的节点发起真实代理请求测延迟；并发 16 线程，最多等待 18 秒，列表按真实延迟排序并自动选中最快的可用节点。
-- 节点列表每行右侧有「×」删除按钮：从当前列表删除；若该节点属于手动保存的节点，也会同步从手动节点库删除。
+- 节点列表每行右侧有「×」删除按钮：从当前列表删除；若该节点属于手动保存的节点，也会同步从手动节点库删除；当前正在连接的节点禁止删除，需先断开。
 - 支持手动添加节点：点“手动添加”粘贴一条或多条节点链接（`vless://`、`vmess://`、`trojan://`、`ss://`）或 Base64 节点文本；添加的节点会单独保存，弹窗内点“一键导入”可在更新订阅重置列表后重新加入。
 - 连接后通过 VpnService 接管全部 IPv4 流量（`0.0.0.0/0`），DNS 走 `1.1.1.1 / 8.8.8.8`，Xray core 以 TUN 入站运行。
 - 本应用自身被排除在 VPN 之外，Xray 出站和订阅更新不会回环。
@@ -29,7 +29,7 @@
 
 ## 安装与使用
 
-1. 安装 `NovaProxy-v1.0.21.apk`（仅 `arm64-v8a`，Android 7.0+）。
+1. 安装 `NovaProxy-v1.0.22.apk`（仅 `arm64-v8a`，Android 7.0+）。
 2. 首次打开会自动载入内置节点（备选节点已更新为最新实测可用节点）。
 3. 订阅地址下方可直接选预设源，也可手动输入自己的订阅地址（例如付费机场订阅），然后点“更新订阅”；手动地址会自动保存到下拉列表。
 4. 选一个节点，点“连接”，系统弹出 VPN 授权时允许。
@@ -52,7 +52,7 @@
 ```bash
 cd nova-proxy
 bash build.sh
-# 产物: build/NovaProxy-v1.0.21.apk
+# 产物: build/NovaProxy-v1.0.22.apk
 ```
 
 依赖：`/root/android-sdk` 的 aapt / javac / d8 / zipalign / apksigner，`libs/v2ray-classes.jar` 与 `libs/libgojni.so`（来自 AndroidLibXrayLite v26.12.22 的 libv2ray.aar，Xray core 26.12.22）。

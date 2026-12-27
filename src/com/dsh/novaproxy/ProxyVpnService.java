@@ -33,12 +33,17 @@ public class ProxyVpnService extends VpnService {
     public static final String EXTRA_MESSAGE = "message";
 
     private static volatile boolean running;
+    private static volatile String activeLink;
     private ParcelFileDescriptor tun;
     private CoreController controller;
     private Thread worker;
 
     public static boolean isRunning() {
         return running;
+    }
+
+    public static String getActiveLink() {
+        return activeLink;
     }
 
     private final CoreCallbackHandler callback = new CoreCallbackHandler() {
@@ -96,6 +101,7 @@ public class ProxyVpnService extends VpnService {
             stopSelf();
             return START_NOT_STICKY;
         }
+        activeLink = link;
         showNotification("正在启动…");
         if (worker != null && worker.isAlive()) {
             stopCore();
@@ -155,6 +161,7 @@ public class ProxyVpnService extends VpnService {
 
     private void stopCore() {
         running = false;
+        activeLink = null;
         if (controller != null) {
             try { controller.stopLoop(); } catch (Throwable t) { Log.w(TAG, "stopLoop", t); }
             controller = null;

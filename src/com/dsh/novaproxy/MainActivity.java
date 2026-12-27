@@ -1580,6 +1580,13 @@ public class MainActivity extends Activity {
     }
 
     private void deleteNode(String raw) {
+        if (ProxyVpnService.isRunning()) {
+            String active = ProxyVpnService.getActiveLink();
+            if (raw.equals(active) || (active == null && raw.equals(selectedRaw))) {
+                statusView.setText("当前已连接的节点不能删除，请先断开连接");
+                return;
+            }
+        }
         int index = -1;
         for (int i = 0; i < nodes.size(); i++) {
             if (nodes.get(i).raw.equals(raw)) {
