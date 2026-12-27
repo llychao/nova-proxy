@@ -1,72 +1,81 @@
 {
-  "updated_at": "2026-12-27T10:44:53Z",
+  "updated_at": "2026-12-27T11:01:05Z",
   "test_url": "https://www.gstatic.com/generate_204",
-  "tested": 692,
-  "working": 489,
-  "candidate_count": 150,
+  "tested": 577,
+  "working": 399,
+  "candidate_count": 203,
   "picked": [
     {
-      "name": "🏳[www.v2nodes.com] ss- #12",
-      "host": "216.106.176.112",
-      "port": 19999,
-      "protocol": "",
-      "latency_ms": 30
+      "name": "🇨🇦 加拿大 | CAN",
+      "host": "185.206.170.102",
+      "port": 443,
+      "protocol": "vless",
+      "source": "ermaozi",
+      "latency_ms": 327
     },
     {
-      "name": "🇺🇸US-185.230.230.18-0179",
-      "host": "185.230.230.18",
-      "port": 19999,
-      "protocol": "",
-      "latency_ms": 32
+      "name": "🇬🇧 英国 | GBR 3",
+      "host": "176.126.192.15",
+      "port": 11371,
+      "protocol": "vmess",
+      "source": "nomorewalls",
+      "latency_ms": 121
     },
     {
-      "name": "🇺🇸 美国 | USA #1",
-      "host": "38.86.135.39",
-      "port": 19999,
-      "protocol": "",
-      "latency_ms": 33
+      "name": "JP_speednode_0046",
+      "host": "sclass-c2.catcat321.com",
+      "port": 20003,
+      "protocol": "trojan",
+      "source": "ermaozi",
+      "latency_ms": 827
     },
     {
-      "name": "🇺🇸US-45.86.51.18-0163",
-      "host": "45.86.51.18",
+      "name": "🇺🇸US-38.68.134.94-0220",
+      "host": "38.68.134.94",
       "port": 19999,
-      "protocol": "",
-      "latency_ms": 33
+      "protocol": "ss",
+      "source": "eternity",
+      "latency_ms": 58
+    },
+    {
+      "name": "美国 加州",
+      "host": "64.204.147.25",
+      "port": 52014,
+      "protocol": "vless",
+      "source": "pawdroid",
+      "latency_ms": 514
     },
     {
       "name": "🇺🇸 美国 | USA 5",
       "host": "38.86.135.39",
       "port": 1270,
-      "protocol": "",
-      "latency_ms": 50
+      "protocol": "vmess",
+      "source": "ermaozi",
+      "latency_ms": 161
     },
     {
-      "name": "🇺🇸US_20|1.6MB/s",
-      "host": "157.254.25.9",
+      "name": "🇺🇸US-167.88.62.69-0212",
+      "host": "167.88.62.69",
       "port": 19999,
-      "protocol": "",
-      "latency_ms": 51
+      "protocol": "ss",
+      "source": "eternity",
+      "latency_ms": 58
     },
     {
-      "name": "🇺🇸US-185.155.103.209-5012",
-      "host": "185.155.103.209",
-      "port": 19999,
-      "protocol": "",
-      "latency_ms": 52
+      "name": "🇩🇪 德国 | DEU",
+      "host": "196.240.7.8",
+      "port": 443,
+      "protocol": "vless",
+      "source": "ermaozi",
+      "latency_ms": 550
     },
     {
-      "name": "🇺🇸US-193.151.163.18-0162",
-      "host": "193.151.163.18",
-      "port": 19999,
-      "protocol": "",
-      "latency_ms": 53
-    },
-    {
-      "name": "🇺🇸US-188.208.48.9-0183",
-      "host": "188.208.48.9",
-      "port": 19999,
-      "protocol": "",
-      "latency_ms": 53
+      "name": "伊朗 V2CROSS.COM",
+      "host": "151.242.20.26",
+      "port": 1270,
+      "protocol": "vmess",
+      "source": "pawdroid",
+      "latency_ms": 169
     }
   ]
 }
