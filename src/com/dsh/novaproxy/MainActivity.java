@@ -353,16 +353,36 @@ public class MainActivity extends Activity {
         stateRow.addView(heroChip);
         heroContent.addView(stateRow, stateLp);
 
+        LinearLayout statusRow = new LinearLayout(this);
+        statusRow.setOrientation(LinearLayout.HORIZONTAL);
+        statusRow.setGravity(Gravity.CENTER_VERTICAL);
         statusView = new TextView(this);
         statusView.setText("未连接");
         statusView.setTextSize(11.5f);
         statusView.setTextColor(0xFFA9BCD2);
         statusView.setMaxLines(2);
         statusView.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        statusRow.addView(statusView, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        testBtn = new TextView(this);
+        testBtn.setText("测试连接");
+        testBtn.setTextSize(9.5f);
+        testBtn.setTextColor(0xFFAFC4DC);
+        testBtn.setGravity(Gravity.CENTER);
+        testBtn.setPadding(dp(8), dp(4), dp(8), dp(4));
+        testBtn.setBackground(rounded(0xFF112B42, 0xFF2B6287, dp(14)));
+        testBtn.setClickable(true);
+        testBtn.setFocusable(true);
+        testBtn.setEnabled(false);
+        testBtn.setAlpha(0.45f);
+        LinearLayout.LayoutParams statusTestLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        statusTestLp.setMargins(dp(8), 0, 0, 0);
+        statusRow.addView(testBtn, statusTestLp);
         LinearLayout.LayoutParams statusLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         statusLp.setMargins(0, dp(5), 0, 0);
-        heroContent.addView(statusView, statusLp);
+        heroContent.addView(statusRow, statusLp);
 
         infoView = new TextView(this);
         infoView.setTextSize(11.5f);
@@ -373,25 +393,6 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         infoLp.setMargins(0, dp(8), 0, 0);
         heroContent.addView(infoView, infoLp);
-
-        LinearLayout ghActionRow = new LinearLayout(this);
-        ghActionRow.setOrientation(LinearLayout.HORIZONTAL);
-        ghActionRow.setGravity(Gravity.END);
-        LinearLayout.LayoutParams ghActionLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        ghActionLp.setMargins(0, dp(8), 0, 0);
-        githubAccelBtn = new TextView(this);
-        githubAccelBtn.setText("GitHub 加速");
-        githubAccelBtn.setTextSize(10.5f);
-        githubAccelBtn.setTextColor(C_CYAN);
-        githubAccelBtn.setGravity(Gravity.CENTER);
-        githubAccelBtn.setPadding(dp(11), dp(6), dp(11), dp(6));
-        githubAccelBtn.setBackground(rounded(0xFF102B35, 0xFF2B6270, dp(20)));
-        githubAccelBtn.setClickable(true);
-        githubAccelBtn.setFocusable(true);
-        githubAccelBtn.setOnClickListener(v -> toggleGithubAccel());
-        ghActionRow.addView(githubAccelBtn);
-        heroContent.addView(ghActionRow, ghActionLp);
 
         hero.addView(heroContent);
         root.addView(hero, new LinearLayout.LayoutParams(
@@ -433,6 +434,7 @@ public class MainActivity extends Activity {
         githubSwitch.setOnCheckedChangeListener((buttonView, isChecked) -> {
             if (githubSwitchSyncing) return;
             prefs.edit().putBoolean("github_accel", isChecked).apply();
+            updateGithubUi();
             if (ProxyVpnService.isRunning()) {
                 ProxyConfig.Node cur = current();
                 if (cur != null) {
@@ -525,12 +527,10 @@ public class MainActivity extends Activity {
         updateBtn = actionTile("ic_refresh", "更新订阅", C_SURFACE_HI, C_BORDER, 0xFFB5C7DD, 0xFFAFC4DC);
         connectBtn = actionTile("ic_power", "连接", C_SURFACE_HI, C_BORDER, Color.WHITE, Color.WHITE);
         applyTile(connectBtn, primaryTileBg(), Color.WHITE, Color.WHITE);
-        testBtn = actionTile("ic_test", "测试连接", C_SURFACE_HI, C_BORDER, 0xFFB5C7DD, 0xFFAFC4DC);
-        testBtn.setEnabled(false);
-        testBtn.setAlpha(0.45f);
+        githubAccelBtn = actionTile("ic_github", "GitHub 加速", C_SURFACE_HI, C_BORDER, 0xFFB5C7DD, 0xFFAFC4DC);
         backupBtn = actionTile("ic_star", "更新备选", C_SURFACE_HI, C_BORDER, 0xFFB5C7DD, 0xFFAFC4DC);
         manualBtn = actionTile("ic_add", "手动添加", C_SURFACE_HI, C_BORDER, 0xFFB5C7DD, 0xFFAFC4DC);
-        TextView[] tiles = {updateBtn, connectBtn, testBtn, backupBtn, manualBtn};
+        TextView[] tiles = {updateBtn, connectBtn, githubAccelBtn, backupBtn, manualBtn};
         for (TextView tile : tiles) {
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
             lp.setMargins(dp(3), 0, dp(3), 0);
@@ -593,6 +593,7 @@ public class MainActivity extends Activity {
         updateBtn.setOnClickListener(v -> updateSubscription());
         connectBtn.setOnClickListener(v -> toggleProxy());
         testBtn.setOnClickListener(v -> testConnection());
+        githubAccelBtn.setOnClickListener(v -> toggleGithubAccel());
         backupBtn.setOnClickListener(v -> showBackupOptionsDialog());
         manualBtn.setOnClickListener(v -> showAddNodeDialog());
         speedBtn.setOnClickListener(v -> startSpeedTest());
@@ -1500,6 +1501,9 @@ public class MainActivity extends Activity {
                 on ? 0xFF235C4C : 0xFF29405C, dp(20)));
         testBtn.setEnabled(on);
         testBtn.setAlpha(on ? 1f : 0.45f);
+        testBtn.setTextColor(on ? C_CYAN : 0xFF73859A);
+        testBtn.setBackground(rounded(on ? 0xFF102B35 : 0xFF111C28,
+                on ? 0xFF2B6270 : 0xFF29384A, dp(14)));
         if (on) statusView.setText("已连接");
         updateGithubUi();
     }
@@ -1507,13 +1511,16 @@ public class MainActivity extends Activity {
     private void updateGithubUi() {
         if (githubAccelBtn == null || githubSwitchCard == null) return;
         boolean proxy = ProxyVpnService.isRunning();
-        boolean gh = VpnDnsService.isRunning();
-        githubAccelBtn.setEnabled(!proxy);
-        githubAccelBtn.setAlpha(proxy ? 0.4f : 1f);
-        githubAccelBtn.setText(gh && !proxy ? "停止 GitHub 加速" : "GitHub 加速");
-        githubAccelBtn.setTextColor(proxy ? 0xFF73859A : C_CYAN);
-        githubAccelBtn.setBackground(rounded(proxy ? 0xFF111C28 : 0xFF102B35,
-                proxy ? 0xFF29384A : 0xFF2B6270, dp(20)));
+        boolean standalone = !proxy && VpnDnsService.isRunning();
+        boolean active = proxy ? prefs.getBoolean("github_accel", false) : standalone;
+        githubAccelBtn.setEnabled(true);
+        githubAccelBtn.setAlpha(1f);
+        githubAccelBtn.setText(active ? "关闭加速" : "GitHub 加速");
+        if (active) {
+            applyTile(githubAccelBtn, rounded(0xFF102E28, 0xFF235C4C, dp(16)), 0xFF7CF2C4, 0xFF7CF2C4);
+        } else {
+            applyTile(githubAccelBtn, rounded(C_SURFACE_HI, C_BORDER, dp(16)), 0xFFB5C7DD, 0xFFAFC4DC);
+        }
         githubSwitchCard.setVisibility(proxy ? View.VISIBLE : View.GONE);
         boolean want = prefs.getBoolean("github_accel", false);
         if (githubSwitch.isChecked() != want) {
@@ -1524,7 +1531,17 @@ public class MainActivity extends Activity {
     }
 
     private void toggleGithubAccel() {
-        if (ProxyVpnService.isRunning()) return;
+        if (ProxyVpnService.isRunning()) {
+            boolean next = !prefs.getBoolean("github_accel", false);
+            prefs.edit().putBoolean("github_accel", next).apply();
+            updateGithubUi();
+            ProxyConfig.Node n = current();
+            if (n != null) {
+                statusView.setText(next ? "已开启 GitHub 加速，正在应用…" : "已关闭 GitHub 加速，正在应用…");
+                startProxy(n);
+            }
+            return;
+        }
         if (VpnDnsService.isRunning()) {
             stopService(new Intent(this, VpnDnsService.class));
             statusView.setText("正在停止 GitHub 加速…");
@@ -1627,6 +1644,7 @@ public class MainActivity extends Activity {
             return;
         }
         n = cur;
+        prefs.edit().putBoolean("github_accel", true).apply();
         if (VpnDnsService.isRunning()) {
             stopService(new Intent(this, VpnDnsService.class));
         }

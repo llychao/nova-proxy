@@ -266,9 +266,12 @@ public final class ProxyConfig {
         sb.append("{\"tag\":\"local-http\",\"listen\":\"127.0.0.1\",\"port\":").append(LOCAL_HTTP_PORT).append(",\"protocol\":\"http\",\"settings\":{\"allowTransparent\":false}}],");
         sb.append("\"outbounds\":[");
         sb.append(outbound(n));
-        sb.append(",{\"tag\":\"direct\",\"protocol\":\"freedom\"},{\"tag\":\"block\",\"protocol\":\"blackhole\"}],");
+        sb.append(",{\"tag\":\"direct\",\"protocol\":\"freedom\"},{\"tag\":\"block\",\"protocol\":\"blackhole\"}");
+        if (gh) sb.append(",{\"tag\":\"dns-out\",\"protocol\":\"dns\"}");
+        sb.append("],");
         sb.append("\"routing\":{\"domainStrategy\":\"AsIs\",\"rules\":[");
         if (gh) {
+            sb.append("{\"type\":\"field\",\"port\":\"53\",\"outboundTag\":\"dns-out\"},");
             sb.append("{\"type\":\"field\",\"domain\":[");
             boolean first = true;
             for (String suffix : new String[]{"github.com", "githubusercontent.com", "githubassets.com", "github.io", "github.dev", "ghcr.io", "github.blog", "githubcopilot.com"}) {
@@ -299,7 +302,11 @@ public final class ProxyConfig {
                 first = false;
             }
         }
-        sb.append("},\"servers\":[]}}");
+        sb.append("},\"servers\":[");
+        if (gh) {
+            sb.append("\"https://dns.alidns.com/dns-query\",\"https://doh.pub/dns-query\"");
+        }
+        sb.append("],\"queryStrategy\":\"UseIPv4\"}}");
         return sb.toString();
     }
 

@@ -132,7 +132,7 @@ public class ProxyVpnService extends VpnService {
             String config;
             if (githubAccel) {
                 GithubDns.warmup(this);
-                Map<String, List<String>> hosts = GithubDns.snapshot(2200);
+                Map<String, List<String>> hosts = GithubDns.snapshot(3600);
                 Log.i(TAG, "github dns hosts: " + hosts.keySet());
                 config = ProxyConfig.toXrayConfig(n, hosts);
             } else {
