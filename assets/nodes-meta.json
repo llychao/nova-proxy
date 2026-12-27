@@ -1,81 +1,148 @@
 {
-  "updated_at": "2026-12-27T11:01:05Z",
+  "updated_at": "2026-12-27T14:51:19Z",
   "test_url": "https://www.gstatic.com/generate_204",
-  "tested": 577,
-  "working": 399,
-  "candidate_count": 203,
+  "secondary_url": "https://cp.cloudflare.com/generate_204",
+  "retest_pool": 234,
+  "stable": 226,
+  "dual_site": 104,
+  "tested": 610,
+  "working": 396,
+  "candidate_count": 199,
   "picked": [
     {
-      "name": "🇨🇦 加拿大 | CAN",
-      "host": "185.206.170.102",
-      "port": 443,
-      "protocol": "vless",
-      "source": "ermaozi",
-      "latency_ms": 327
-    },
-    {
-      "name": "🇬🇧 英国 | GBR 3",
-      "host": "176.126.192.15",
-      "port": 11371,
-      "protocol": "vmess",
-      "source": "nomorewalls",
-      "latency_ms": 121
-    },
-    {
-      "name": "JP_speednode_0046",
-      "host": "sclass-c2.catcat321.com",
-      "port": 20003,
-      "protocol": "trojan",
-      "source": "ermaozi",
-      "latency_ms": 827
-    },
-    {
-      "name": "🇺🇸US-38.68.134.94-0220",
-      "host": "38.68.134.94",
+      "name": "🇺🇸US-185.155.103.209-5012",
+      "host": "185.155.103.209",
       "port": 19999,
       "protocol": "ss",
       "source": "eternity",
-      "latency_ms": 58
+      "latency_ms": 102,
+      "samples_ms": [
+        100,
+        105,
+        95
+      ],
+      "jitter_ms": 5,
+      "dual_site": true
     },
     {
-      "name": "美国 加州",
-      "host": "64.204.147.25",
-      "port": 52014,
-      "protocol": "vless",
-      "source": "pawdroid",
-      "latency_ms": 514
-    },
-    {
-      "name": "🇺🇸 美国 | USA 5",
-      "host": "38.86.135.39",
-      "port": 1270,
-      "protocol": "vmess",
-      "source": "ermaozi",
-      "latency_ms": 161
-    },
-    {
-      "name": "🇺🇸US-167.88.62.69-0212",
-      "host": "167.88.62.69",
+      "name": "🇺🇸US-188.208.48.9-0183",
+      "host": "188.208.48.9",
       "port": 19999,
       "protocol": "ss",
       "source": "eternity",
-      "latency_ms": 58
+      "latency_ms": 102,
+      "samples_ms": [
+        105,
+        100,
+        104
+      ],
+      "jitter_ms": 5,
+      "dual_site": true
     },
     {
-      "name": "🇩🇪 德国 | DEU",
-      "host": "196.240.7.8",
-      "port": 443,
-      "protocol": "vless",
+      "name": "🇺🇸US-216.122.186.18-0165",
+      "host": "216.122.186.18",
+      "port": 19999,
+      "protocol": "ss",
+      "source": "eternity",
+      "latency_ms": 102,
+      "samples_ms": [
+        101,
+        102,
+        145
+      ],
+      "jitter_ms": 1,
+      "dual_site": true
+    },
+    {
+      "name": "🇺🇸US_22|1.1MB/s",
+      "host": "167.88.63.29",
+      "port": 19999,
+      "protocol": "ss",
       "source": "ermaozi",
-      "latency_ms": 550
+      "latency_ms": 127,
+      "samples_ms": [
+        125,
+        129,
+        173
+      ],
+      "jitter_ms": 4,
+      "dual_site": true
     },
     {
-      "name": "伊朗 V2CROSS.COM",
+      "name": "🇺🇸 美国 | USA",
+      "host": "49.51.39.148",
+      "port": 443,
+      "protocol": "ss",
+      "source": "ermaozi",
+      "latency_ms": 150,
+      "samples_ms": [
+        149,
+        152,
+        132
+      ],
+      "jitter_ms": 3,
+      "dual_site": true
+    },
+    {
+      "name": "🇺🇸[www.v2nodes.com] ss-US-1626...",
+      "host": "176.116.32.9",
+      "port": 19999,
+      "protocol": "ss",
+      "source": "ermaozi",
+      "latency_ms": 150,
+      "samples_ms": [
+        151,
+        150,
+        146
+      ],
+      "jitter_ms": 1,
+      "dual_site": true
+    },
+    {
+      "name": "🇲🇽 墨西哥 | MEX",
       "host": "151.242.20.26",
       "port": 1270,
       "protocol": "vmess",
-      "source": "pawdroid",
-      "latency_ms": 169
+      "source": "nomorewalls",
+      "latency_ms": 221,
+      "samples_ms": [
+        219,
+        223,
+        200
+      ],
+      "jitter_ms": 4,
+      "dual_site": true
+    },
+    {
+      "name": "🇺🇸 美国 | USA #4",
+      "host": "152.233.5.163",
+      "port": 19999,
+      "protocol": "ss",
+      "source": "nomorewalls",
+      "latency_ms": 150,
+      "samples_ms": [
+        151,
+        149,
+        -1
+      ],
+      "jitter_ms": 2,
+      "dual_site": false
+    },
+    {
+      "name": "🇩🇪 德国 | DEU 17",
+      "host": "82.153.62.44",
+      "port": 1270,
+      "protocol": "vmess",
+      "source": "nomorewalls",
+      "latency_ms": 492,
+      "samples_ms": [
+        475,
+        508,
+        508
+      ],
+      "jitter_ms": 33,
+      "dual_site": true
     }
   ]
 }
