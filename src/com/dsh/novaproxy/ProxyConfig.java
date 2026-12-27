@@ -253,8 +253,13 @@ public final class ProxyConfig {
     }
 
     public static String toXrayConfig(Node n) {
+        return toXrayConfig(n, null);
+    }
+
+    public static String toXrayConfig(Node n, Map<String, List<String>> githubHosts) {
         if (n == null || !n.supported) throw new IllegalArgumentException("不支持的节点");
         if (n.host.isEmpty() || n.port <= 0) throw new IllegalArgumentException("节点地址无效");
+        final boolean gh = githubHosts != null && !githubHosts.isEmpty();
         StringBuilder sb = new StringBuilder();
         sb.append("{\"log\":{\"loglevel\":\"warning\"},");
         sb.append("\"inbounds\":[{\"tag\":\"tun\",\"protocol\":\"tun\",\"settings\":{\"name\":\"xray0\",\"MTU\":1500,\"userLevel\":8},\"sniffing\":{\"enabled\":true,\"destOverride\":[\"http\",\"tls\",\"quic\"]}},");
@@ -262,8 +267,39 @@ public final class ProxyConfig {
         sb.append("\"outbounds\":[");
         sb.append(outbound(n));
         sb.append(",{\"tag\":\"direct\",\"protocol\":\"freedom\"},{\"tag\":\"block\",\"protocol\":\"blackhole\"}],");
-        sb.append("\"routing\":{\"domainStrategy\":\"AsIs\",\"rules\":[{\"type\":\"field\",\"ip\":[\"10.0.0.0/8\",\"172.16.0.0/12\",\"192.168.0.0/16\",\"127.0.0.0/8\",\"169.254.0.0/16\"],\"outboundTag\":\"direct\"}]},");
-        sb.append("\"dns\":{\"hosts\":{},\"servers\":[]}}");
+        sb.append("\"routing\":{\"domainStrategy\":\"AsIs\",\"rules\":[");
+        if (gh) {
+            sb.append("{\"type\":\"field\",\"domain\":[");
+            boolean first = true;
+            for (String suffix : new String[]{"github.com", "githubusercontent.com", "githubassets.com", "github.io", "github.dev", "ghcr.io", "github.blog", "githubcopilot.com"}) {
+                for (String d : new String[]{"full:" + suffix, "domain:" + suffix}) {
+                    if (!first) sb.append(',');
+                    sb.append(q(d));
+                    first = false;
+                }
+            }
+            sb.append("],\"outboundTag\":\"direct\"},");
+        }
+        sb.append("{\"type\":\"field\",\"ip\":[\"10.0.0.0/8\",\"172.16.0.0/12\",\"192.168.0.0/16\",\"127.0.0.0/8\",\"169.254.0.0/16\"],\"outboundTag\":\"direct\"}]},");
+        sb.append("\"dns\":{\"hosts\":{");
+        if (gh) {
+            boolean first = true;
+            for (Map.Entry<String, List<String>> e : githubHosts.entrySet()) {
+                String host = e.getKey();
+                if (host == null || host.isEmpty() || e.getValue() == null) continue;
+                List<String> ips = new ArrayList<>();
+                for (String ip : e.getValue()) {
+                    if (ip != null && ip.matches("\\d{1,3}(\\.\\d{1,3}){3}")) ips.add(ip);
+                    if (ips.size() >= 4) break;
+                }
+                if (ips.isEmpty()) continue;
+                if (!first) sb.append(',');
+                sb.append(q(host.toLowerCase(Locale.ROOT))).append(':');
+                sb.append(jsonArray(String.join(",", ips)));
+                first = false;
+            }
+        }
+        sb.append("},\"servers\":[]}}");
         return sb.toString();
     }
 

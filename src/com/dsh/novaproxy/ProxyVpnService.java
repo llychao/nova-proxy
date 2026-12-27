@@ -16,6 +16,9 @@ import android.util.Log;
 import java.net.Inet4Address;
 import java.net.InetAddress;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.Map;
+import com.dsh.novaproxy.ghaccel.GithubDns;
 
 import go.Seq;
 import libv2ray.CoreCallbackHandler;
@@ -125,7 +128,16 @@ public class ProxyVpnService extends VpnService {
                     Log.w(TAG, "resolve failed: " + n.host);
                 }
             }
-            String config = ProxyConfig.toXrayConfig(n);
+            boolean githubAccel = getSharedPreferences("nova", MODE_PRIVATE).getBoolean("github_accel", false);
+            String config;
+            if (githubAccel) {
+                GithubDns.warmup(this);
+                Map<String, List<String>> hosts = GithubDns.snapshot(2200);
+                Log.i(TAG, "github dns hosts: " + hosts.keySet());
+                config = ProxyConfig.toXrayConfig(n, hosts);
+            } else {
+                config = ProxyConfig.toXrayConfig(n);
+            }
             Log.i(TAG, "config: " + config);
 
             Builder b = new Builder();

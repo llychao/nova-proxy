@@ -40,7 +40,9 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ListView;
 import android.widget.Spinner;
+import android.widget.Switch;
 import android.widget.TextView;
+import com.dsh.novaproxy.ghaccel.VpnDnsService;
 
 import java.io.ByteArrayOutputStream;
 import java.io.BufferedReader;
@@ -65,6 +67,7 @@ import org.json.JSONObject;
 
 public class MainActivity extends Activity {
     private static final int REQ_VPN = 1001;
+    private static final int REQ_GH_VPN = 1002;
     private static final String DEFAULT_SUB = "https://api.github.com/repos/free-nodes/v2rayfree/contents/sub?ref=main";
     private static final String PREF_CUSTOM_SUBS = "custom_subs";
     private static final String[][] PRESET_SUBS = new String[][]{
@@ -112,6 +115,10 @@ public class MainActivity extends Activity {
     private TextView statusView, infoView, heroState, heroChip, nodeHeaderView, nodeCountView;
     private View heroDot;
     private TextView updateBtn, connectBtn, testBtn, backupBtn, manualBtn, speedBtn;
+    private TextView githubAccelBtn;
+    private LinearLayout githubSwitchCard;
+    private Switch githubSwitch;
+    private boolean githubSwitchSyncing;
     private ListView listView;
     private NodeAdapter adapter;
     private final List<ProxyConfig.Node> nodes = new ArrayList<>();
@@ -124,11 +131,18 @@ public class MainActivity extends Activity {
 
     private final BroadcastReceiver stateReceiver = new BroadcastReceiver() {
         @Override public void onReceive(Context context, Intent intent) {
-            if (!ProxyVpnService.ACTION_STATE.equals(intent.getAction())) return;
-            boolean on = intent.getBooleanExtra(ProxyVpnService.EXTRA_RUNNING, false);
-            String msg = intent.getStringExtra(ProxyVpnService.EXTRA_MESSAGE);
-            updateRunning(on);
-            if (msg != null && !msg.isEmpty()) statusView.setText(msg);
+            String action = intent == null ? null : intent.getAction();
+            if (ProxyVpnService.ACTION_STATE.equals(action)) {
+                boolean on = intent.getBooleanExtra(ProxyVpnService.EXTRA_RUNNING, false);
+                String msg = intent.getStringExtra(ProxyVpnService.EXTRA_MESSAGE);
+                updateRunning(on);
+                updateGithubUi();
+                if (msg != null && !msg.isEmpty()) statusView.setText(msg);
+            } else if (VpnDnsService.ACTION_STATE.equals(action)) {
+                String msg = intent.getStringExtra(VpnDnsService.EXTRA_MESSAGE);
+                updateGithubUi();
+                if (msg != null && !msg.isEmpty()) statusView.setText(msg);
+            }
         }
     };
 
@@ -360,9 +374,83 @@ public class MainActivity extends Activity {
         infoLp.setMargins(0, dp(8), 0, 0);
         heroContent.addView(infoView, infoLp);
 
+        LinearLayout ghActionRow = new LinearLayout(this);
+        ghActionRow.setOrientation(LinearLayout.HORIZONTAL);
+        ghActionRow.setGravity(Gravity.END);
+        LinearLayout.LayoutParams ghActionLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        ghActionLp.setMargins(0, dp(8), 0, 0);
+        githubAccelBtn = new TextView(this);
+        githubAccelBtn.setText("GitHub 加速");
+        githubAccelBtn.setTextSize(10.5f);
+        githubAccelBtn.setTextColor(C_CYAN);
+        githubAccelBtn.setGravity(Gravity.CENTER);
+        githubAccelBtn.setPadding(dp(11), dp(6), dp(11), dp(6));
+        githubAccelBtn.setBackground(rounded(0xFF102B35, 0xFF2B6270, dp(20)));
+        githubAccelBtn.setClickable(true);
+        githubAccelBtn.setFocusable(true);
+        githubAccelBtn.setOnClickListener(v -> toggleGithubAccel());
+        ghActionRow.addView(githubAccelBtn);
+        heroContent.addView(ghActionRow, ghActionLp);
+
         hero.addView(heroContent);
         root.addView(hero, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        // —— Nova 连接时的 GitHub 加速开关 ——
+        githubSwitchCard = new LinearLayout(this);
+        githubSwitchCard.setOrientation(LinearLayout.HORIZONTAL);
+        githubSwitchCard.setGravity(Gravity.CENTER_VERTICAL);
+        githubSwitchCard.setBackground(rounded(0xFF0E1926, 0xFF24384F, dp(16)));
+        githubSwitchCard.setPadding(dp(14), dp(9), dp(10), dp(9));
+        githubSwitchCard.setVisibility(View.GONE);
+        LinearLayout ghTextCol = new LinearLayout(this);
+        ghTextCol.setOrientation(LinearLayout.VERTICAL);
+        TextView ghTitle = new TextView(this);
+        ghTitle.setText("GitHub 加速");
+        ghTitle.setTextSize(12.5f);
+        ghTitle.setTextColor(C_TEXT);
+        ghTitle.setTypeface(Typeface.DEFAULT_BOLD);
+        ghTextCol.addView(ghTitle);
+        TextView ghSub = new TextView(this);
+        ghSub.setText("github.com · raw · api · 8 域名");
+        ghSub.setTextSize(9.5f);
+        ghSub.setTextColor(C_MUTED);
+        TextUtils.TruncateAt ell = TextUtils.TruncateAt.END;
+        ghSub.setEllipsize(ell);
+        ghSub.setSingleLine(true);
+        LinearLayout.LayoutParams ghSubLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        ghSubLp.setMargins(0, dp(2), 0, 0);
+        ghTextCol.addView(ghSub, ghSubLp);
+        githubSwitchCard.addView(ghTextCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        githubSwitch = new Switch(this);
+        githubSwitch.setShowText(false);
+        githubSwitch.setChecked(prefs.getBoolean("github_accel", false));
+        int[][] swStates = new int[][]{{android.R.attr.state_checked}, {}};
+        githubSwitch.setThumbTintList(new ColorStateList(swStates, new int[]{C_CYAN, 0xFF6B7D93}));
+        githubSwitch.setTrackTintList(new ColorStateList(swStates, new int[]{0x8863E0FA, 0xFF23364D}));
+        githubSwitch.setOnCheckedChangeListener((buttonView, isChecked) -> {
+            if (githubSwitchSyncing) return;
+            prefs.edit().putBoolean("github_accel", isChecked).apply();
+            if (ProxyVpnService.isRunning()) {
+                ProxyConfig.Node cur = current();
+                if (cur != null) {
+                    statusView.setText(isChecked ? "已开启 GitHub 加速，正在应用…" : "已关闭 GitHub 加速，正在应用…");
+                    startProxy(cur);
+                }
+            } else {
+                statusView.setText(isChecked ? "GitHub 加速已开启（连接 Nova 后生效）" : "GitHub 加速已关闭");
+            }
+        });
+        LinearLayout.LayoutParams swLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        swLp.setMargins(dp(8), 0, 0, 0);
+        githubSwitchCard.addView(githubSwitch, swLp);
+        LinearLayout.LayoutParams ghCardLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        ghCardLp.setMargins(0, dp(8), 0, 0);
+        root.addView(githubSwitchCard, ghCardLp);
 
         // —— 订阅地址 ——
         LinearLayout subLabelRow = new LinearLayout(this);
@@ -1413,6 +1501,54 @@ public class MainActivity extends Activity {
         testBtn.setEnabled(on);
         testBtn.setAlpha(on ? 1f : 0.45f);
         if (on) statusView.setText("已连接");
+        updateGithubUi();
+    }
+
+    private void updateGithubUi() {
+        if (githubAccelBtn == null || githubSwitchCard == null) return;
+        boolean proxy = ProxyVpnService.isRunning();
+        boolean gh = VpnDnsService.isRunning();
+        githubAccelBtn.setEnabled(!proxy);
+        githubAccelBtn.setAlpha(proxy ? 0.4f : 1f);
+        githubAccelBtn.setText(gh && !proxy ? "停止 GitHub 加速" : "GitHub 加速");
+        githubAccelBtn.setTextColor(proxy ? 0xFF73859A : C_CYAN);
+        githubAccelBtn.setBackground(rounded(proxy ? 0xFF111C28 : 0xFF102B35,
+                proxy ? 0xFF29384A : 0xFF2B6270, dp(20)));
+        githubSwitchCard.setVisibility(proxy ? View.VISIBLE : View.GONE);
+        boolean want = prefs.getBoolean("github_accel", false);
+        if (githubSwitch.isChecked() != want) {
+            githubSwitchSyncing = true;
+            githubSwitch.setChecked(want);
+            githubSwitchSyncing = false;
+        }
+    }
+
+    private void toggleGithubAccel() {
+        if (ProxyVpnService.isRunning()) return;
+        if (VpnDnsService.isRunning()) {
+            stopService(new Intent(this, VpnDnsService.class));
+            statusView.setText("正在停止 GitHub 加速…");
+            return;
+        }
+        Intent prepare = VpnService.prepare(this);
+        if (prepare != null) {
+            startActivityForResult(prepare, REQ_GH_VPN);
+        } else {
+            startGithubAccel();
+        }
+    }
+
+    private void startGithubAccel() {
+        statusView.setText("正在启动 GitHub 加速…");
+        startService(new Intent(this, VpnDnsService.class));
+        githubAccelBtn.postDelayed(() -> {
+            updateGithubUi();
+            if (statusView != null) {
+                statusView.setText(VpnDnsService.isRunning()
+                        ? "GitHub 加速已开启（仅接管 DNS，其他网站直连）"
+                        : "正在启动 GitHub 加速…");
+            }
+        }, 700);
     }
 
     private void testConnection() {
@@ -1491,6 +1627,9 @@ public class MainActivity extends Activity {
             return;
         }
         n = cur;
+        if (VpnDnsService.isRunning()) {
+            stopService(new Intent(this, VpnDnsService.class));
+        }
         Intent prepare = VpnService.prepare(this);
         if (prepare != null) {
             startActivityForResult(prepare, REQ_VPN);
@@ -1518,6 +1657,9 @@ public class MainActivity extends Activity {
             } else {
                 statusView.setText("未授权 VPN，无法连接");
             }
+        } else if (requestCode == REQ_GH_VPN) {
+            if (resultCode == RESULT_OK) startGithubAccel();
+            else statusView.setText("未授权 VPN，无法开启 GitHub 加速");
         }
     }
 
@@ -1563,11 +1705,13 @@ public class MainActivity extends Activity {
         super.onResume();
         if (!receiverRegistered) {
             IntentFilter f = new IntentFilter(ProxyVpnService.ACTION_STATE);
+            f.addAction(VpnDnsService.ACTION_STATE);
             if (Build.VERSION.SDK_INT >= 33) registerReceiver(stateReceiver, f, Context.RECEIVER_NOT_EXPORTED);
             else registerReceiver(stateReceiver, f);
             receiverRegistered = true;
         }
         updateRunning(ProxyVpnService.isRunning());
+        updateGithubUi();
         updateInfo();
     }
 
