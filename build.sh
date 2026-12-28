@@ -3,8 +3,8 @@
 set -e
 cd "$(dirname "$0")"
 SDK=${ANDROID_SDK:-/root/android-sdk}
-JAR=$SDK/p33/android-13/android.jar
-D8JAR=$SDK/bt/android-14/lib/d8.jar
+JAR=${ANDROID_JAR:-$SDK/p33/android-13/android.jar}
+D8JAR=${D8_JAR:-$SDK/bt/android-14/lib/d8.jar}
 OUT=build
 VERSION=$(sed -n 's/.*android:versionName="\([^"]*\)".*/\1/p' AndroidManifest.xml | head -1)
 APK_NAME="NovaProxy-v${VERSION}.apk"
@@ -24,6 +24,7 @@ cp assets/backup_nodes.txt "$OUT/apk/assets/backup_nodes.txt"
 ( cd "$OUT/apk" && aapt add ../app-unsigned.apk lib/arm64-v8a/libgojni.so assets/nodes.txt assets/backup_nodes.txt >/dev/null )
 
 zipalign -f -p 4 "$OUT/app-unsigned.apk" "$OUT/app-aligned.apk"
+if [[ ${1:-} == --unsigned ]]; then exit 0; fi
 KS=nova.keystore
 if [ ! -f "$KS" ]; then
   keytool -genkeypair -keystore "$KS" -storepass nova123456 -keypass nova123456 \

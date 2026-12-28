@@ -82,3 +82,11 @@ bash build.sh
 - free-nodes/v2rayfree 节点订阅
 
 分发或修改时请遵守上游组件的许可证。
+
+### 标签自动发布
+
+在含有发布工作流的提交上新建并推送正式版本标签（例如 `git tag v1.0.35 && git push origin v1.0.35`）。普通提交、每日节点更新和预发布标签不会触发。请只给可信提交打标签。
+
+- 首次使用前，仓库 Actions Secrets 需配置 `NOVA_KEYSTORE_BASE64`（原 PKCS#12 签名文件的单行 Base64）和 `NOVA_KEYSTORE_PASSWORD`（原密码）。缺少密钥或签名与 v1.0.34 不一致时停止发布。
+- 标签格式为 v主版本.次版本.补丁，主版本 1–999，其余 0–999，无前导零。构建时临时写入 versionName 和 versionCode（主版本 × 1000000 + 次版本 × 1000 + 补丁），不回写 main。请递增版本以便覆盖安装。
+- 工作流验证签名后创建 GitHub Release，附带 APK、SHA-256 和自动生成的更新说明。若配置缺失，补齐后在 Actions 重跑失败任务即可。

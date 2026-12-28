@@ -1,0 +1,76 @@
+name: Release Android APK
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+
+permissions:
+  contents: write
+
+concurrency: release-${{ github.ref }}
+
+jobs:
+  release:
+    if: github.event.created && !github.event.deleted
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Set Android version from tag
+        run: |
+          python3 - <<'PY'
+          import os, pathlib, re
+          tag = os.environ["GITHUB_REF_NAME"]
+          if not re.fullmatch(r"v[1-9][0-9]{0,2}\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})", tag):
+              raise SystemExit("Expected vMAJOR.MINOR.PATCH, each component <= 999")
+          major, minor, patch = map(int, tag[1:].split("."))
+          code = major * 1000000 + minor * 1000 + patch
+          path = pathlib.Path("AndroidManifest.xml")
+          manifest = path.read_text()
+          for field, value in (("versionName", tag[1:]), ("versionCode", code)):
+              manifest, count = re.subn(f'android:{field}="[^"]+"', f'android:{field}="{value}"', manifest)
+              if count != 1:
+                  raise SystemExit(f"Invalid manifest field {field}")
+          path.write_text(manifest)
+          PY
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Compile and align unsigned APK
+        run: |
+          sdkmanager "platforms;android-33" "build-tools;35.0.0"
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          echo "$tools" >> "$GITHUB_PATH"
+          export PATH="$tools:$PATH"
+          export ANDROID_JAR="$ANDROID_HOME/platforms/android-33/android.jar"
+          export D8_JAR="$tools/lib/d8.jar"
+          bash build.sh --unsigned
+      - name: Sign and verify against v1.0.34 certificate
+        env:
+          KEYSTORE_B64: ${{ secrets.NOVA_KEYSTORE_BASE64 }}
+          KS_PASSWORD: ${{ secrets.NOVA_KEYSTORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          : "${KEYSTORE_B64:?Missing NOVA_KEYSTORE_BASE64}" "${KS_PASSWORD:?Missing NOVA_KEYSTORE_PASSWORD}"
+          key=$(mktemp)
+          trap 'rm -f "$key"' EXIT
+          printf '%s' "$KEYSTORE_B64" | base64 --decode > "$key"
+          unset KEYSTORE_B64
+          apk="build/NovaProxy-$GITHUB_REF_NAME.apk"
+          apksigner sign --ks "$key" --ks-pass env:KS_PASSWORD --out "$apk" build/app-aligned.apk
+          unset KS_PASSWORD
+          apksigner verify --verbose --print-certs "$apk" > build/cert.txt
+          grep -Fx 'Signer #1 certificate SHA-256 digest: ff5872b5250c8cc98e3b33e730202f15a49f2188aa9fad964b9d1b505039f3ed' build/cert.txt
+          aapt dump badging "$apk" > build/badging.txt
+          grep -F "versionName='${GITHUB_REF_NAME#v}'" build/badging.txt
+      - name: Publish signed APK with release notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          apk="build/NovaProxy-$GITHUB_REF_NAME.apk"
+          digest=$(sha256sum "$apk" | cut -d' ' -f1)
+          gh release create "$GITHUB_REF_NAME" "$apk" --verify-tag --generate-notes \
+            --title "Nova 代理 $GITHUB_REF_NAME" --notes "Android 7.0+ · arm64-v8a · SHA-256: $digest"
