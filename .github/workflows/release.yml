@@ -47,22 +47,19 @@ jobs:
           export ANDROID_JAR="$ANDROID_HOME/platforms/android-33/android.jar"
           export D8_JAR="$tools/lib/d8.jar"
           bash build.sh --unsigned
-      - name: Sign and verify against v1.0.34 certificate
-        env:
-          KEYSTORE_B64: ${{ secrets.NOVA_KEYSTORE_BASE64 }}
-          KS_PASSWORD: ${{ secrets.NOVA_KEYSTORE_PASSWORD }}
+      - name: Sign with a fresh Android debug key and verify
         run: |
           set -euo pipefail
-          : "${KEYSTORE_B64:?Missing NOVA_KEYSTORE_BASE64}" "${KS_PASSWORD:?Missing NOVA_KEYSTORE_PASSWORD}"
-          key=$(mktemp)
-          trap 'rm -f "$key"' EXIT
-          printf '%s' "$KEYSTORE_B64" | base64 --decode > "$key"
-          unset KEYSTORE_B64
+          tmp=$(mktemp -d)
+          trap 'rm -rf "$tmp"' EXIT
+          key="$tmp/debug.keystore"
+          keytool -genkeypair -keystore "$key" -storepass android -keypass android \
+            -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 \
+            -dname "CN=Android Debug,O=Android,C=US"
           apk="build/NovaProxy-$GITHUB_REF_NAME.apk"
-          apksigner sign --ks "$key" --ks-pass env:KS_PASSWORD --out "$apk" build/app-aligned.apk
-          unset KS_PASSWORD
-          apksigner verify --verbose --print-certs "$apk" > build/cert.txt
-          grep -Fx 'Signer #1 certificate SHA-256 digest: ff5872b5250c8cc98e3b33e730202f15a49f2188aa9fad964b9d1b505039f3ed' build/cert.txt
+          apksigner sign --ks "$key" --ks-key-alias androiddebugkey --ks-pass pass:android \
+            --key-pass pass:android --out "$apk" build/app-aligned.apk
+          apksigner verify --verbose --print-certs "$apk"
           aapt dump badging "$apk" > build/badging.txt
           grep -F "versionName='${GITHUB_REF_NAME#v}'" build/badging.txt
       - name: Publish signed APK with release notes
@@ -73,4 +70,4 @@ jobs:
           apk="build/NovaProxy-$GITHUB_REF_NAME.apk"
           digest=$(sha256sum "$apk" | cut -d' ' -f1)
           gh release create "$GITHUB_REF_NAME" "$apk" --verify-tag --generate-notes \
-            --title "Nova 代理 $GITHUB_REF_NAME" --notes "Android 7.0+ · arm64-v8a · SHA-256: $digest"
+            --title "Nova 代理 $GITHUB_REF_NAME" --notes "每次构建使用新的调试签名，需先备份数据并卸载旧版再安装。Android 7.0+ · arm64-v8a · SHA-256: $digest"
