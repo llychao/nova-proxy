@@ -29,6 +29,16 @@ public class ManualNodesTest {
                 || ManualNodes.appendNew(rows, Arrays.asList("c", "c")) != 0)
             throw new AssertionError("Duplicate or ordering error");
 
+        List<String> savedOnly = ManualNodes.read("a\nb");
+        List<String> activeRows = new ArrayList<>(savedOnly);
+        savedOnly.remove("a");
+        if (ManualNodes.appendNew(activeRows, Collections.singletonList("a")) != 0
+                || ManualNodes.appendNew(savedOnly, Collections.singletonList("a")) != 1)
+            throw new AssertionError("Cannot re-save an existing candidate");
+        savedOnly.clear();
+        if (!activeRows.equals(Arrays.asList("a", "b")) || !ManualNodes.read("").isEmpty())
+            throw new AssertionError("Clearing saved links affected candidates");
+
         List<String> current = new ArrayList<>();
         StringBuilder data = new StringBuilder();
         for (int i = 0; i < 2000; i++) {

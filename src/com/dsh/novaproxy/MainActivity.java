@@ -1,6 +1,9 @@
 package com.dsh.novaproxy;
 
 import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.app.Dialog;
 import android.content.BroadcastReceiver;
 import android.content.Context;
@@ -1227,6 +1230,90 @@ public class MainActivity extends Activity {
         prefs.edit().putString("manual_nodes", sb.toString()).apply();
     }
 
+    private void copyNode(String raw) {
+        try {
+            ClipData clip = ClipData.newPlainText("Nova 节点", raw);
+            if (Build.VERSION.SDK_INT >= 24) {
+                android.os.PersistableBundle extras = new android.os.PersistableBundle();
+                extras.putBoolean("android.content.extra.IS_SENSITIVE", true);
+                clip.getDescription().setExtras(extras);
+            }
+            getSystemService(ClipboardManager.class).setPrimaryClip(clip);
+            if (Build.VERSION.SDK_INT < 33) {
+                android.widget.Toast.makeText(this, "已复制节点链接", android.widget.Toast.LENGTH_SHORT).show();
+            }
+        } catch (RuntimeException e) {
+            android.widget.Toast.makeText(this, "复制失败，请重试", android.widget.Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void showSavedNodes(TextView subtitle) {
+        List<String> saved = getSavedManualNodes();
+        if (saved.isEmpty()) {
+            android.widget.Toast.makeText(this, "暂无手动保存的节点", android.widget.Toast.LENGTH_SHORT).show();
+            return;
+        }
+        final int theme = android.R.style.Theme_Material_Dialog_Alert;
+        AlertDialog manager = new AlertDialog.Builder(this, theme)
+                .setTitle("手动保存的节点")
+                .setPositiveButton("完成", null)
+                .setNeutralButton("一键清空", null)
+                .create();
+        class SavedAdapter extends BaseAdapter {
+            public int getCount() { return saved.size(); }
+            public String getItem(int i) { return saved.get(i); }
+            public long getItemId(int i) { return i; }
+
+            void confirm(String raw, String label) {
+                boolean all = raw == null;
+                new AlertDialog.Builder(MainActivity.this, theme)
+                        .setTitle(all ? "清空全部 " + saved.size() + " 个手动节点？" : "删除手动节点？")
+                        .setMessage((all ? "" : label + "\n\n") + "仅移除手动保存记录，不影响备选列表和当前连接。")
+                        .setNegativeButton("取消", null)
+                        .setPositiveButton(all ? "清空" : "删除", (d, which) -> {
+                            if (all) saved.clear();
+                            else saved.remove(raw);
+                            saveSavedManualNodes(saved);
+                            subtitle.setText("粘贴节点链接或 Base64 文本 · 已保存 " + saved.size() + " 个");
+                            notifyDataSetChanged();
+                            if (saved.isEmpty()) manager.dismiss();
+                        }).show().getButton(AlertDialog.BUTTON_POSITIVE).setTextColor(C_ROSE);
+            }
+
+            public View getView(int i, View recycled, ViewGroup parent) {
+                String raw = getItem(i);
+                ProxyConfig.Node node = ProxyConfig.parseNode(raw);
+                String label = node == null ? "无法解析的节点 " + (i + 1)
+                        : node.label() + "\n" + node.host + ":" + node.port;
+                LinearLayout row = new LinearLayout(MainActivity.this);
+                row.setGravity(Gravity.CENTER_VERTICAL);
+                row.setPadding(dp(20), dp(6), dp(12), dp(6));
+                TextView name = new TextView(MainActivity.this);
+                name.setText(label);
+                name.setTextColor(C_TEXT);
+                name.setMaxLines(3);
+                name.setEllipsize(TextUtils.TruncateAt.END);
+                row.addView(name, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+                TextView remove = new TextView(MainActivity.this);
+                remove.setText("删除");
+                remove.setContentDescription("删除 " + label);
+                remove.setTextColor(C_ROSE);
+                remove.setGravity(Gravity.CENTER);
+                remove.setOnClickListener(v -> confirm(raw, label));
+                row.addView(remove, new LinearLayout.LayoutParams(dp(56), dp(48)));
+                return row;
+            }
+        }
+        SavedAdapter adapter = new SavedAdapter();
+        ListView list = new ListView(this);
+        list.setAdapter(adapter);
+        manager.setView(list);
+        manager.show();
+        TextView clear = manager.getButton(AlertDialog.BUTTON_NEUTRAL);
+        clear.setTextColor(C_ROSE);
+        clear.setOnClickListener(v -> adapter.confirm(null, null));
+    }
+
     private void showAddNodeDialog() {
         final Dialog dialog = new Dialog(this);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
@@ -1267,7 +1354,7 @@ public class MainActivity extends Activity {
 
         final List<String> savedManual = getSavedManualNodes();
         TextView subtitle = new TextView(this);
-        subtitle.setText("粘贴节点链接或 Base64 节点文本；已保存 " + savedManual.size() + " 个，可一键导入");
+        subtitle.setText("粘贴节点链接或 Base64 文本 · 已保存 " + savedManual.size() + " 个");
         subtitle.setTextSize(10.5f);
         subtitle.setTextColor(C_MUTED);
         LinearLayout.LayoutParams subLp = new LinearLayout.LayoutParams(
@@ -1333,10 +1420,6 @@ public class MainActivity extends Activity {
         input.setMaxLines(9);
         input.setBackground(rounded(0xFF0B141F, 0xFF243A54, dp(16)));
         input.setPadding(dp(14), dp(12), dp(14), dp(12));
-        if (!savedManual.isEmpty()) {
-            input.setText(TextUtils.join("\n", savedManual));
-            input.setSelection(input.getText().length());
-        }
         LinearLayout.LayoutParams inputLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         inputLp.setMargins(0, dp(10), 0, 0);
@@ -1375,19 +1458,19 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         buttonsLp.setMargins(0, dp(15), 0, 0);
 
-        TextView cancel = new TextView(this);
-        cancel.setText("取消");
-        cancel.setTextSize(13);
-        cancel.setTextColor(0xFFB5C7DD);
-        cancel.setGravity(Gravity.CENTER);
-        cancel.setPadding(0, dp(11), 0, dp(11));
-        cancel.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33FFFFFF),
+        TextView manage = new TextView(this);
+        manage.setText("管理已存");
+        manage.setTextSize(13);
+        manage.setTextColor(0xFFB5C7DD);
+        manage.setGravity(Gravity.CENTER);
+        manage.setPadding(0, dp(11), 0, dp(11));
+        manage.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33FFFFFF),
                 rounded(C_SURFACE_HI, C_BORDER, dp(14)), null));
-        cancel.setOnClickListener(v -> dialog.dismiss());
-        LinearLayout.LayoutParams cancelLp = new LinearLayout.LayoutParams(
+        manage.setOnClickListener(v -> showSavedNodes(subtitle));
+        LinearLayout.LayoutParams manageLp = new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        cancelLp.setMargins(0, 0, dp(3), 0);
-        buttons.addView(cancel, cancelLp);
+        manageLp.setMargins(0, 0, dp(3), 0);
+        buttons.addView(manage, manageLp);
 
         final TextView importSaved = new TextView(this);
         importSaved.setText("一键导入");
@@ -1459,6 +1542,14 @@ public class MainActivity extends Activity {
             List<String> mergedNodes = new ArrayList<>();
             for (ProxyConfig.Node cur : nodes) mergedNodes.add(cur.raw);
             int added = ManualNodes.appendNew(mergedNodes, candidates);
+            List<String> savedManualNow = getSavedManualNodes();
+            int newlySaved = ManualNodes.appendNew(savedManualNow, candidates);
+            if (newlySaved > 0) saveSavedManualNodes(savedManualNow);
+            if (added == 0 && newlySaved > 0) {
+                statusView.setText("节点已在备选列表，已保存 " + newlySaved + " 个手动节点");
+                dialog.dismiss();
+                return;
+            }
             if (added == 0) {
                 error.setText(unsupported > 0 ? "节点不支持或无效" : "这些节点已经存在");
                 error.setVisibility(View.VISIBLE);
@@ -1466,9 +1557,6 @@ public class MainActivity extends Activity {
             }
             StringBuilder sb = new StringBuilder();
             for (String raw : mergedNodes) sb.append(raw).append('\n');
-            List<String> savedManualNow = getSavedManualNodes();
-            ManualNodes.appendNew(savedManualNow, mergedNodes.subList(nodes.size(), mergedNodes.size()));
-            saveSavedManualNodes(savedManualNow);
             String merged = sb.toString();
             boolean backupMode = prefs.getBoolean("backup_mode", false);
             prefs.edit().putString("nodes", merged).apply();
@@ -1996,6 +2084,7 @@ public class MainActivity extends Activity {
         TextView name;
         TextView meta;
         TextView chip;
+        TextView copy;
         TextView delete;
     }
 
@@ -2060,6 +2149,17 @@ public class MainActivity extends Activity {
                 chipLp.setMargins(dp(8), 0, 0, 0);
                 row.addView(h.chip, chipLp);
 
+                h.copy = new TextView(MainActivity.this);
+                h.copy.setText("复制");
+                h.copy.setTextSize(11);
+                h.copy.setTextColor(C_CYAN);
+                h.copy.setGravity(Gravity.CENTER);
+                h.copy.setBackground(new RippleDrawable(ColorStateList.valueOf(0x3349F0FF),
+                        rounded(0xFF152C39, 0xFF255066, dp(8)), null));
+                LinearLayout.LayoutParams copyLp = new LinearLayout.LayoutParams(dp(44), dp(32));
+                copyLp.leftMargin = dp(6);
+                row.addView(h.copy, copyLp);
+
                 h.delete = new TextView(MainActivity.this);
                 h.delete.setText("×");
                 h.delete.setTextSize(16);
@@ -2088,6 +2188,8 @@ public class MainActivity extends Activity {
             h.name.setTextColor(inUse ? 0xFF7CF2C4 : selected ? C_TEXT : 0xFFC8D7E8);
             h.meta.setText(n.meta());
             h.chip.setText(n.protoUpper());
+            h.copy.setContentDescription("复制节点链接 " + n.label());
+            h.copy.setOnClickListener(v -> copyNode(n.raw));
             h.delete.setOnClickListener(v -> deleteNode(n.raw));
             return convertView;
         }
