@@ -2,7 +2,7 @@ name: Update free nodes (main)
 
 on:
   schedule:
-    - cron: '0 20 * * *' # 04:00 Asia/Shanghai
+    - cron: '0 0 * * *' # 08:00 Asia/Shanghai
   workflow_dispatch:
 
 permissions:

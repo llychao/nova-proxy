@@ -840,29 +840,42 @@ public class MainActivity extends Activity {
     }
 
     private void loadBackupNodes() {
-        loadOnlineBackup(false);
-    }
-
-    private void loadOnlineBackup(boolean top9) {
-        if (speedTesting || !backupBtn.isEnabled()) return;
+        if (speedTesting) {
+            statusView.setText("正在测速中，请稍候");
+            return;
+        }
         backupBtn.setEnabled(false);
         backupBtn.setAlpha(0.5f);
         final int gen = nodeGeneration;
-        statusView.setText(top9 ? "正在获取远程 Top9…" : "正在获取候选池，将在当前网络测速…");
+        statusView.setText("正在获取在线备选候选节点…");
         new Thread(() -> {
-            String fetched = fetchOnlineBackup(top9 ? SubFetcher.BACKUP_NODES_RAW : SubFetcher.BACKUP_CANDIDATES_RAW);
-            ParsedNodes parsed = parseUsable(fetched);
+            String fetched = fetchOnlineBackup(SubFetcher.BACKUP_CANDIDATES_RAW);
+            if (fetched == null) fetched = fetchOnlineBackup(SubFetcher.BACKUP_NODES_RAW);
+            final String online = fetched;
             runOnUiThread(() -> {
                 if (isFinishing() || isDestroyed()) return;
-                backupBtn.setEnabled(true);
-                backupBtn.setAlpha(1f);
-                if (gen != nodeGeneration) return;
-                if (parsed.usable.isEmpty()) {
-                    if (top9) loadBackupNodes();
-                    else statusView.setText("候选池获取失败，已保留当前列表");
+                if (gen != nodeGeneration) {
+                    backupBtn.setEnabled(true);
+                    backupBtn.setAlpha(1f);
                     return;
                 }
-                runSpeedTest(new ArrayList<>(parsed.usable), true, top9);
+                if (online != null && !online.trim().isEmpty()) {
+                    ParsedNodes parsed = parseUsable(online);
+                    if (!parsed.usable.isEmpty()) {
+                        statusView.setText("已获取 " + parsed.usable.size() + " 个候选节点，正在本地测速筛选…");
+                        startBackupLocalTest(parsed.usable);
+                        return;
+                    }
+                }
+                backupBtn.setEnabled(true);
+                backupBtn.setAlpha(1f);
+                if (online != null && !online.trim().isEmpty()) {
+                    loadBundledBackupNodes();
+                    statusView.setText("在线节点格式无效，已载入内置备选节点");
+                } else {
+                    loadBundledBackupNodes();
+                    statusView.setText("在线更新失败，已载入内置备选节点");
+                }
             });
         }, "nova-backup-update").start();
     }
@@ -896,8 +909,8 @@ public class MainActivity extends Activity {
         subLp.setMargins(0, dp(4), 0, dp(12));
         box.addView(subtitle, subLp);
 
-        addBackupOption(box, dialog, "远程 Top9 · 手机复测",
-                "先测试 9 个，全部失败时自动测试候选池", () -> loadOnlineBackup(true));
+        addBackupOption(box, dialog, "远程 Top9（推荐，秒开）",
+                "直接拉取每日 GitHub 测速 top9，立即使用", this::loadRemoteTopNodes);
         addBackupOption(box, dialog, "候选池本地测速",
                 "拉取约 200 个候选，在手机本地测速选最快 9 个（较慢）", this::loadBackupNodes);
         addBackupOption(box, dialog, "内置备选节点",
@@ -951,6 +964,36 @@ public class MainActivity extends Activity {
         box.addView(row, lp);
     }
 
+    private void loadRemoteTopNodes() {
+        backupBtn.setEnabled(false);
+        backupBtn.setAlpha(0.5f);
+        final int gen = nodeGeneration;
+        statusView.setText("正在获取远程 Top9…");
+        new Thread(() -> {
+            String fetched = fetchOnlineBackup(SubFetcher.BACKUP_NODES_RAW);
+            runOnUiThread(() -> {
+                if (isFinishing()) return;
+                backupBtn.setEnabled(true);
+                backupBtn.setAlpha(1f);
+                if (isDestroyed() || gen != nodeGeneration) return;
+                if (fetched == null || fetched.trim().isEmpty()) {
+                    loadBundledBackupNodes();
+                    statusView.setText("远程 Top9 获取失败，已载入内置备选节点");
+                    return;
+                }
+                ParsedNodes parsed = parseUsable(fetched);
+                if (parsed.usable.isEmpty()) {
+                    loadBundledBackupNodes();
+                    statusView.setText("远程 Top9 格式无效，已载入内置备选节点");
+                    return;
+                }
+                prefs.edit().putString("nodes", fetched).putBoolean("backup_mode", true).apply();
+                setNodes(fetched, false, true);
+                statusView.setText("已载入远程 Top9：可用 " + nodes.size() + " 个（GitHub 测速）");
+            });
+        }, "nova-remote-top9").start();
+    }
+
     private static String fetchOnlineBackup(String url) {
         try {
             return fetchSubscription(url);
@@ -986,17 +1029,21 @@ public class MainActivity extends Activity {
     }
 
     private void startSpeedTest() {
-        if (speedTesting || !backupBtn.isEnabled()) return;
+        if (speedTesting) return;
         final List<ProxyConfig.Node> snapshot = new ArrayList<>(nodes);
         if (snapshot.isEmpty()) {
             statusView.setText("没有节点，请先更新订阅或加载备选节点");
             return;
         }
-        runSpeedTest(snapshot, false, false);
+        runSpeedTest(snapshot, false);
     }
 
-    private void runSpeedTest(final List<ProxyConfig.Node> snapshot, final boolean forBackup,
-                              final boolean top9) {
+    private void startBackupLocalTest(List<ProxyConfig.Node> snapshot) {
+        if (speedTesting || snapshot == null || snapshot.isEmpty()) return;
+        runSpeedTest(new ArrayList<>(snapshot), true);
+    }
+
+    private void runSpeedTest(final List<ProxyConfig.Node> snapshot, final boolean forBackup) {
         final int gen = nodeGeneration;
         speedTesting = true;
         speedBtn.setEnabled(false);
@@ -1022,14 +1069,14 @@ public class MainActivity extends Activity {
             });
             for (final ProxyConfig.Node n : snapshot) {
                 pool.execute(() -> {
-                    int ms = (top9 || tcpReachable(n.host, n.port)) ? measureLatency(n) : -1;
+                    int ms = tcpReachable(n.host, n.port) ? measureLatency(n) : -1;
                     results.put(n.raw, ms);
                     int d = done.incrementAndGet();
                     int step = Math.max(1, total / 8);
                     if (d == 1 || d == total || d % step == 0) {
                         runOnUiThread(() -> {
                             if (!isFinishing() && !isDestroyed() && gen == nodeGeneration && speedTesting) {
-                                statusView.setText("正在测试代理连接… " + d + "/" + total);
+                                statusView.setText("正在测速（TCP 预检 + 真实延迟）… " + d + "/" + total);
                             }
                         });
                     }
@@ -1038,7 +1085,7 @@ public class MainActivity extends Activity {
             pool.shutdown();
             boolean finished = false;
             try {
-                finished = pool.awaitTermination(forBackup && !top9 ? 45 : SPEED_TOTAL_TIMEOUT_SEC, TimeUnit.SECONDS);
+                finished = pool.awaitTermination(SPEED_TOTAL_TIMEOUT_SEC, TimeUnit.SECONDS);
             } catch (InterruptedException ignored) {
             }
             pool.shutdownNow();
@@ -1054,7 +1101,7 @@ public class MainActivity extends Activity {
                     backupBtn.setAlpha(1f);
                 }
                 if (gen != nodeGeneration) return;
-                if (forBackup) finishBackupSpeedTest(results, timedOut, snapshot, top9);
+                if (forBackup) finishBackupSpeedTest(results, timedOut, snapshot);
                 else finishSpeedTest(results, timedOut);
             });
         }, "nova-speed").start();
@@ -1079,18 +1126,10 @@ public class MainActivity extends Activity {
     private static int measureLatency(ProxyConfig.Node n) {
         try {
             String config = ProxyConfig.toSpeedTestConfig(n);
-            int latency = measureLatency(config, SPEED_TEST_URL);
-            return latency >= 0 ? latency : measureLatency(config, "https://cp.cloudflare.com/generate_204");
-        } catch (Exception ignored) {
-            return -1;
-        }
-    }
-
-    private static int measureLatency(String config, String url) {
-        try {
-            long ms = Libv2ray.measureOutboundDelay(config, url);
-            return ms > 0 ? (int) Math.min(Integer.MAX_VALUE, ms) : -1;
-        } catch (Exception ignored) {
+            long ms = Libv2ray.measureOutboundDelay(config, SPEED_TEST_URL);
+            if (ms <= 0) return -1;
+            return (int) Math.min(Integer.MAX_VALUE, Math.max(1L, ms));
+        } catch (Throwable t) {
             return -1;
         }
     }
@@ -1140,7 +1179,7 @@ public class MainActivity extends Activity {
     }
 
     private void finishBackupSpeedTest(Map<String, Integer> results, boolean timedOut,
-                                       List<ProxyConfig.Node> snapshot, boolean top9) {
+                                       List<ProxyConfig.Node> snapshot) {
         if (isFinishing()) return;
         List<ProxyConfig.Node> working = new ArrayList<>();
         for (ProxyConfig.Node n : snapshot) {
@@ -1151,9 +1190,9 @@ public class MainActivity extends Activity {
             }
         }
         if (working.isEmpty()) {
-            if (top9) loadBackupNodes();
-            else statusView.setText(timedOut ? "候选池测速超时，未找到可用节点，已保留当前列表"
-                    : "当前网络未测到可用候选节点，已保留当前列表");
+            loadBundledBackupNodes();
+            statusView.setText("在线候选节点在本地全部不可达，已回退内置备选节点"
+                    + (timedOut ? "（部分测试超时）" : ""));
             return;
         }
         Collections.sort(working, (a, b) -> Integer.compare(a.latencyMs, b.latencyMs));

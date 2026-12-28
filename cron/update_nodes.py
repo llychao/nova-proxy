@@ -6,6 +6,7 @@ import datetime
 import gzip
 import hashlib
 import http.client
+import itertools
 import json
 import urllib.parse
 import os
@@ -110,7 +111,7 @@ def java_speed_configs(lines):
     return out
 
 
-def tcp_open(item, timeout=1.0):
+def tcp_open(item, timeout=2.0):
     s = socket.socket()
     s.settimeout(timeout)
     try:
@@ -249,7 +250,7 @@ def select_diverse(results, limit, subnet_cap=2, source_cap=0, by_protocol=True)
         endpoint = f"{item['host']}:{item['port']}"
         if endpoint in endpoints:
             return False
-        host = item["host"]
+        host = item.get("ip") or item["host"]
         parts = host.split(".")
         subnet = ".".join(parts[:2]) if len(parts) == 4 and all(x.isdigit() for x in parts) else host
         if subnet_count.get(subnet, 0) >= sc:
@@ -338,7 +339,7 @@ def annotate_networks(items):
 
 
 def choose_defaults(items):
-    # Soft penalties avoid selecting very slow nodes solely for diversity.
+    # Prefer independent entrances within a bounded quality gap.
     remaining = list(items)
     picked = []
     weights = {"protocol": 60, "source": 80, "asn": 120, "country": 40, "subnet": 180}
@@ -348,7 +349,16 @@ def choose_defaults(items):
                                    if item.get(field) and item[field] == other.get(field))
 
     while remaining and len(picked) < 9:
-        best = min(remaining, key=cost)
+        floor = min(x["score"] for x in remaining)
+        close = [x for x in remaining if x["score"] <= floor + 1000]
+
+        def priority(x):
+            def repeats(field):
+                return sum(bool(x.get(field)) and x[field] == y.get(field) for y in picked)
+            return (repeats("subnet") >= 1, repeats("asn") >= 2,
+                    repeats("protocol") >= 4, repeats("source") >= 3, cost(x))
+
+        best = min(close, key=priority)
         picked.append(best)
         remaining.remove(best)
     return picked
@@ -356,7 +366,7 @@ def choose_defaults(items):
 
 def download_finalists(ranked, deadline):
     dual = [item for item in ranked if item["dual_site"]]
-    finalists = select_diverse(dual, 60, subnet_cap=2, source_cap=20)
+    finalists = select_diverse(dual, 90, subnet_cap=2, source_cap=20)
     passed = []
     with concurrent.futures.ThreadPoolExecutor(max_workers=4) as ex:
         tests = ex.map(lambda x: real_test(x, DOWNLOAD_URL, deadline), finalists)
@@ -377,15 +387,30 @@ def download_finalists(ranked, deadline):
     return passed
 
 
+def interleave_sources(sources):
+    streams = []
+    for name, items, where in sources:
+        print(f"source {name}: {len(items)} ({where})", flush=True)
+        streams.append(zip(itertools.repeat(name), items))
+    for batch in itertools.zip_longest(*streams):
+        yield from (entry for entry in batch if entry is not None)
+
+
+def candidate_pool(ranked, picked):
+    chosen = {x["idx"] for x in picked}
+    eligible = [x for x in ranked if x["idx"] not in chosen and x["dual_site"]
+                and x.get("download_ms", 1) > 0]
+    return picked + select_diverse(eligible, 240 - len(picked), subnet_cap=2, source_cap=80)
+
+
 def main():
     start = time.monotonic()
     os.makedirs(OUTPUT_DIR, exist_ok=True)
     seen = set()
     line_source = {}
     lines = []
-    for name, items, where in concurrent.futures.ThreadPoolExecutor(max_workers=len(SOURCES)).map(fetch_source, SOURCES.items()):
-        print(f"source {name}: {len(items)} ({where})", flush=True)
-        for line in items:
+    with concurrent.futures.ThreadPoolExecutor(max_workers=len(SOURCES)) as ex:
+        for name, line in interleave_sources(ex.map(fetch_source, SOURCES.items())):
             key = line.split("#", 1)[0]
             if key not in seen:
                 seen.add(key)
@@ -409,19 +434,14 @@ def main():
             if item["ms"] > 0:
                 results.append(item)
                 print(f"OK {item['ms']} {item['name'][:40]}", flush=True)
-    pool = select_diverse(results, 300, subnet_cap=3, source_cap=100)
+    pool = select_diverse(results, 400, subnet_cap=3, source_cap=100)
     ranked = rank_retests(pool, start + 25 * 60)
     history = update_history(pool, ranked, datetime.datetime.now(BJ).date())
-    finalists = download_finalists(ranked, start + 27 * 60)
+    finalists = download_finalists(ranked, start + 28 * 60)
     picked = choose_defaults(finalists)
     if len(picked) < 9:
         sys.exit(f"Only {len(picked)} dual-site endpoints passed download; keeping previous snapshots")
-    # Exhaust dual-site candidates before filling remaining slots with Google-only backups.
-    candidates = list(picked)
-    picked_ids = {x["idx"] for x in picked}
-    for dual in (True, False):
-        group = [x for x in ranked if x["dual_site"] == dual and x["idx"] not in picked_ids]
-        candidates.extend(select_diverse(group, 240 - len(candidates), subnet_cap=2, source_cap=80))
+    candidates = candidate_pool(ranked, picked)
     backup_previous_nodes()
     with open(os.path.join(OUTPUT_DIR, "nodes.txt"), "w", encoding="utf-8") as f:
         for item in picked:

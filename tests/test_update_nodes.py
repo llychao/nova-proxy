@@ -117,3 +117,23 @@ class NodeTests(unittest.TestCase):
                 Path(tmp, "nodes-meta.json").write_text(json.dumps({"history": history}))
             self.assertEqual((row["days"], row["passed_days"]), (2, 1))
             self.assertNotIn("ss://", json.dumps(history))
+
+class SelectionTests(unittest.TestCase):
+    def test_source_fairness(self):
+        sources = [('a', ['1','2','3'], ''), ('b', ['4'], '')]
+        self.assertEqual(list(job.interleave_sources(sources)),
+                         [('a','1'), ('b','4'), ('a','2'), ('a','3')])
+
+    def test_candidates_exclude_single_site_and_failed_download(self):
+        rows = [dict(node(i), dual_site=i != 1) for i in range(4)]
+        rows[2]['download_ms'] = -1
+        self.assertEqual(job.candidate_pool(rows, rows[:1]), [rows[0], rows[3]])
+
+    def test_protocol_balance_and_quality_floor(self):
+        rows = [dict(node(i), score=100, protocol='ss') for i in range(10)]
+        rows += [dict(node(i), score=850, protocol='vless') for i in range(10, 14)]
+        rows.append(dict(node(14), score=4000, protocol='vmess'))
+        picks = job.choose_defaults(rows)
+        self.assertEqual(len(picks), 9)
+        self.assertEqual(sum(x['protocol'] == 'vless' for x in picks), 4)
+        self.assertNotIn(rows[-1], picks)
