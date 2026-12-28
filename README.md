@@ -91,4 +91,4 @@ bash build.sh
 
 - 首次使用前，仓库 Actions Secrets 需配置 `NOVA_KEYSTORE_BASE64`（原 PKCS#12 签名文件的单行 Base64）和 `NOVA_KEYSTORE_PASSWORD`（原密码）。缺少密钥或签名与 v1.0.34 不一致时停止发布。
 - 标签格式为 v主版本.次版本.补丁，主版本 1–999，其余 0–999，无前导零。构建时临时写入 versionName 和 versionCode（主版本 × 1000000 + 次版本 × 1000 + 补丁），不回写 main。请递增版本以便覆盖安装。
-- 工作流验证签名后创建 GitHub Release，附带 APK、SHA-256 和自动生成的更新说明。若配置缺失，补齐后在 Actions 重跑失败任务即可。
+- 打标签前，在 `release-notes/版本标签.md`（如 `release-notes/v1.0.37.md`）用中文简述新增功能、优化和修复，随代码一起提交。工作流验证签名后发布 APK，正文直接使用该文件。缺少文件时使用标签注释，轻量标签则使用提交信息。若配置缺失，补齐后在 Actions 重跑失败任务即可。

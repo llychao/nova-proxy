@@ -71,6 +71,11 @@ jobs:
         run: |
           set -euo pipefail
           apk="build/NovaProxy-$GITHUB_REF_NAME.apk"
-          digest=$(sha256sum "$apk" | cut -d' ' -f1)
-          gh release create "$GITHUB_REF_NAME" "$apk" --verify-tag --generate-notes \
-            --title "Nova 代理 $GITHUB_REF_NAME" --notes "Android 7.0+ · arm64-v8a · SHA-256: $digest"
+          notes="release-notes/$GITHUB_REF_NAME.md"
+          if [[ -s "$notes" ]]; then
+            args=(--notes-file "$notes")
+          else
+            args=(--notes-from-tag)
+          fi
+          gh release create "$GITHUB_REF_NAME" "$apk" --verify-tag \
+            --title "Nova 代理 $GITHUB_REF_NAME" "${args[@]}"
