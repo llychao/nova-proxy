@@ -460,6 +460,20 @@ public class MainActivity extends Activity {
         }
         root.addView(row, rowLp);
 
+        TextView routing = new TextView(this);
+        routing.setText("应用分流  ·  设置直连应用  ›");
+        routing.setTextSize(12);
+        routing.setTextColor(C_CYAN);
+        routing.setPadding(dp(12), dp(10), dp(12), dp(10));
+        routing.setMinHeight(dp(44));
+        routing.setBackground(new RippleDrawable(ColorStateList.valueOf(0x2249F0FF),
+                rounded(C_SURFACE_HI, C_BORDER, dp(12)), null));
+        routing.setOnClickListener(v -> showAppRouting());
+        LinearLayout.LayoutParams routingLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        routingLp.topMargin = dp(8);
+        root.addView(routing, routingLp);
+
         // —— 节点列表 ——
         LinearLayout nodeHeaderRow = new LinearLayout(this);
         nodeHeaderRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -1228,6 +1242,52 @@ public class MainActivity extends Activity {
             sb.append(raw);
         }
         prefs.edit().putString("manual_nodes", sb.toString()).apply();
+    }
+
+    private void showAppRouting() {
+        AlertDialog loading = new AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+                .setTitle("应用分流").setMessage("正在读取本机应用…").setNegativeButton("取消", null).create();
+        loading.show();
+        new Thread(() -> {
+            try {
+                List<AppRouting.App> apps = AppRouting.installed(this);
+                java.util.Set<String> direct = AppRouting.direct(prefs, apps);
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed() || !loading.isShowing()) return;
+                    loading.dismiss();
+                    String[] labels = new String[apps.size()];
+                    boolean[] checked = new boolean[apps.size()];
+                    for (int i = 0; i < apps.size(); i++) {
+                        AppRouting.App app = apps.get(i);
+                        labels[i] = app.label + "\n" + app.pkg;
+                        checked[i] = direct.contains(app.pkg);
+                    }
+                    new AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+                            .setTitle("勾选直连应用 · 重新连接后生效")
+                            .setMultiChoiceItems(labels, checked, (d, which, selected) -> {
+                                String pkg = apps.get(which).pkg;
+                                if (selected) direct.add(pkg);
+                                else direct.remove(pkg);
+                            })
+                            .setNegativeButton("取消", null)
+                            .setPositiveButton("保存", (d, which) -> {
+                                prefs.edit().putStringSet(AppRouting.KEY,
+                                        new java.util.HashSet<>(direct)).apply();
+                                statusView.setText("应用分流已保存，请断开并重新连接代理后生效");
+                                android.widget.Toast.makeText(this, "已保存，重新连接代理后生效",
+                                        android.widget.Toast.LENGTH_LONG).show();
+                            })
+                            .show();
+                });
+            } catch (RuntimeException e) {
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed() || !loading.isShowing()) return;
+                    loading.dismiss();
+                    android.widget.Toast.makeText(this, "读取应用失败，请重试",
+                            android.widget.Toast.LENGTH_SHORT).show();
+                });
+            }
+        }, "nova-app-routing").start();
     }
 
     private void copyNode(String raw) {

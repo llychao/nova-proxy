@@ -152,6 +152,15 @@ public class ProxyVpnService extends VpnService {
             b.addDnsServer("1.1.1.1");
             b.addDnsServer("8.8.8.8");
             try { b.addDisallowedApplication(getPackageName()); } catch (Exception ignored) {}
+            java.util.Set<String> directApps = AppRouting.direct(
+                    getSharedPreferences("nova", MODE_PRIVATE), AppRouting.installed(this));
+            for (String pkg : directApps) {
+                try {
+                    b.addDisallowedApplication(pkg);
+                } catch (android.content.pm.PackageManager.NameNotFoundException ignored) {
+                    // Keep saved choices for temporarily uninstalled applications.
+                }
+            }
             synchronized (this) {
                 if (Thread.currentThread() != worker) return;
                 ParcelFileDescriptor pfd = b.establish();
