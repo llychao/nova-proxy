@@ -75,6 +75,7 @@ public class MainActivity extends Activity {
     private static final int SPEED_TEST_THREADS = 16;
     private static final int SPEED_TCP_TIMEOUT_MS = 900;
     private static final int SPEED_TOTAL_TIMEOUT_SEC = 18;
+    private static final int COMPACT_ROW_DP = 52;
     private static final int C_BG = 0xFF070D15;
     private static final int C_SURFACE = 0xFF101A27;
     private static final int C_SURFACE_HI = 0xFF162434;
@@ -1271,11 +1272,11 @@ public class MainActivity extends Activity {
         void list(ListView list, int rows) {
             list.setBackgroundColor(Color.TRANSPARENT);
             list.setDivider(new ColorDrawable(Color.TRANSPARENT));
-            list.setDividerHeight(dp(8));
+            list.setDividerHeight(dp(4));
             list.setPadding(0, 0, 0, dp(2));
             int screenHeight = getResources().getDisplayMetrics().heightPixels;
             int max = Math.min((int) (screenHeight * 0.43f), Math.max(dp(64), screenHeight - dp(280)));
-            content.addView(list, new LinearLayout.LayoutParams(-1, Math.min(dp(76 * Math.max(1, rows)), max)));
+            content.addView(list, new LinearLayout.LayoutParams(-1, Math.min(dp((COMPACT_ROW_DP + 4) * Math.max(1, rows)), max)));
         }
 
         void show() {
@@ -1303,8 +1304,8 @@ public class MainActivity extends Activity {
     private LinearLayout modalRow() {
         LinearLayout row = new LinearLayout(this);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(12), dp(10), dp(10), dp(10));
-        row.setMinimumHeight(dp(68));
+        row.setPadding(dp(10), dp(6), dp(8), dp(6));
+        row.setLayoutParams(new AbsListView.LayoutParams(-1, dp(COMPACT_ROW_DP)));
         row.setBackground(new RippleDrawable(ColorStateList.valueOf(0x2249F0FF),
                 rounded(C_SURFACE_HI, C_BORDER, dp(14)), null));
         return row;
@@ -1313,16 +1314,18 @@ public class MainActivity extends Activity {
     private void modalRowLabel(LinearLayout row, String title, String detail) {
         LinearLayout column = new LinearLayout(this);
         column.setOrientation(LinearLayout.VERTICAL);
-        TextView name = modalText(title, 14, C_TEXT);
+        TextView name = modalText(title, 12.5f, C_TEXT);
         name.setTypeface(Typeface.DEFAULT_BOLD);
-        name.setMaxLines(2);
+        name.setSingleLine(true);
+        name.setIncludeFontPadding(false);
         name.setEllipsize(TextUtils.TruncateAt.END);
         column.addView(name);
-        TextView meta = modalText(detail, 10, C_MUTED);
+        TextView meta = modalText(detail, 9.5f, C_MUTED);
+        meta.setIncludeFontPadding(false);
         meta.setSingleLine(true);
         meta.setEllipsize(TextUtils.TruncateAt.MIDDLE);
         LinearLayout.LayoutParams metaLp = new LinearLayout.LayoutParams(-1, -2);
-        metaLp.topMargin = dp(4);
+        metaLp.topMargin = dp(3);
         column.addView(meta, metaLp);
         row.addView(column, new LinearLayout.LayoutParams(0, -2, 1));
     }
@@ -1353,12 +1356,12 @@ public class MainActivity extends Activity {
                             check.setChecked(direct.contains(app.pkg));
                             check.setContentDescription(app.label + "直连");
                             check.setFocusable(false);
-                            check.setMinWidth(dp(48));
-                            check.setMinHeight(dp(48));
+                            check.setMinWidth(dp(36));
+                            check.setMinHeight(dp(36));
                             check.setOnCheckedChangeListener((v, selected) -> {
                                 if (selected) direct.add(app.pkg); else direct.remove(app.pkg);
                             });
-                            row.addView(check);
+                            row.addView(check, new LinearLayout.LayoutParams(dp(36), dp(36)));
                             row.setOnClickListener(v -> check.setChecked(!check.isChecked()));
                             return row;
                         }
@@ -1449,7 +1452,7 @@ public class MainActivity extends Activity {
                 remove.setTextColor(C_ROSE);
                 remove.setGravity(Gravity.CENTER);
                 remove.setOnClickListener(v -> confirm(raw, label));
-                row.addView(remove, new LinearLayout.LayoutParams(dp(56), dp(48)));
+                row.addView(remove, new LinearLayout.LayoutParams(dp(44), dp(32)));
                 return row;
             }
         }
@@ -2231,7 +2234,7 @@ public class MainActivity extends Activity {
         GradientDrawable barBg;
         TextView name;
         TextView meta;
-        TextView chip;
+        TextView latency;
         TextView copy;
         TextView delete;
     }
@@ -2249,7 +2252,7 @@ public class MainActivity extends Activity {
                 LinearLayout row = new LinearLayout(MainActivity.this);
                 row.setOrientation(LinearLayout.HORIZONTAL);
                 row.setGravity(Gravity.CENTER_VERTICAL);
-                row.setPadding(dp(12), dp(10), dp(12), dp(10));
+                row.setPadding(dp(10), dp(6), dp(10), dp(6));
                 h = new NodeHolder();
                 h.row = row;
                 h.rowBg = new ColorDrawable(Color.TRANSPARENT);
@@ -2261,7 +2264,7 @@ public class MainActivity extends Activity {
                 h.barBg.setColor(0x00000000);
                 bar.setBackground(h.barBg);
                 LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(dp(3), dp(26));
-                barLp.setMargins(0, 0, dp(10), 0);
+                barLp.setMargins(0, 0, dp(7), 0);
                 row.addView(bar, barLp);
 
                 LinearLayout col = new LinearLayout(MainActivity.this);
@@ -2274,28 +2277,31 @@ public class MainActivity extends Activity {
                 h.name.setIncludeFontPadding(false);
                 col.addView(h.name);
 
+                LinearLayout details = new LinearLayout(MainActivity.this);
+                details.setGravity(Gravity.CENTER_VERTICAL);
                 h.meta = new TextView(MainActivity.this);
                 h.meta.setTextSize(9.5f);
-                h.meta.setTextColor(0xFF6E839B);
+                h.meta.setTextColor(C_MUTED);
+                h.meta.setIncludeFontPadding(false);
                 h.meta.setSingleLine(true);
-                h.meta.setEllipsize(android.text.TextUtils.TruncateAt.END);
-                LinearLayout.LayoutParams metaLp = new LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                metaLp.setMargins(0, dp(3), 0, 0);
-                col.addView(h.meta, metaLp);
-                row.addView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                h.meta.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+                details.addView(h.meta, new LinearLayout.LayoutParams(0, -2, 1));
 
-                h.chip = new TextView(MainActivity.this);
-                h.chip.setTextSize(8);
-                h.chip.setTextColor(0xFF8FC4FF);
-                h.chip.setLetterSpacing(0.04f);
-                h.chip.setSingleLine(true);
-                h.chip.setPadding(dp(7), dp(3), dp(7), dp(3));
-                h.chip.setBackground(rounded(0xFF182B42, 0xFF2A4566, dp(6)));
-                LinearLayout.LayoutParams chipLp = new LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                chipLp.setMargins(dp(8), 0, 0, 0);
-                row.addView(h.chip, chipLp);
+                h.latency = new TextView(MainActivity.this);
+                h.latency.setTextSize(10f);
+                h.latency.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+                h.latency.setIncludeFontPadding(false);
+                h.latency.setSingleLine(true);
+                h.latency.setGravity(Gravity.END);
+                h.latency.setMinWidth(dp(68));
+                // Reserve space independently of the address, including long measured delays.
+                LinearLayout.LayoutParams latencyLp = new LinearLayout.LayoutParams(-2, -2);
+                latencyLp.leftMargin = dp(4);
+                details.addView(h.latency, latencyLp);
+                LinearLayout.LayoutParams detailsLp = new LinearLayout.LayoutParams(-1, -2);
+                detailsLp.topMargin = dp(3);
+                col.addView(details, detailsLp);
+                row.addView(col, new LinearLayout.LayoutParams(0, -2, 1));
 
                 h.copy = new TextView(MainActivity.this);
                 h.copy.setText("复制");
@@ -2322,7 +2328,7 @@ public class MainActivity extends Activity {
                 row.addView(h.delete, delLp);
 
                 row.setLayoutParams(new AbsListView.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+                        ViewGroup.LayoutParams.MATCH_PARENT, dp(COMPACT_ROW_DP)));
                 row.setTag(h);
                 convertView = row;
             } else {
@@ -2334,8 +2340,13 @@ public class MainActivity extends Activity {
             String prefix = inUse ? "使用中 · " : selected && ProxyVpnService.isRunning() ? "下次连接 · " : "";
             h.name.setText(prefix + n.label());
             h.name.setTextColor(inUse ? 0xFF7CF2C4 : selected ? C_TEXT : 0xFFC8D7E8);
-            h.meta.setText(n.meta());
-            h.chip.setText(n.protoUpper());
+            h.meta.setText(n.protoUpper() + " · " + n.host + ":" + n.port);
+            String delay = !n.latencyTested ? "未测速" : n.latencyMs < 0 ? "不可达" : n.latencyMs + " ms";
+            h.latency.setText(delay);
+            h.latency.setTextColor(!n.latencyTested ? C_MUTED : n.latencyMs < 0 ? C_ROSE
+                    : n.latencyMs < 500 ? C_GREEN : n.latencyMs < 1500 ? 0xFFF2CF85 : C_ROSE);
+            h.latency.setContentDescription("节点延迟 " + delay);
+            h.meta.setContentDescription(n.protoUpper() + " " + n.meta());
             h.copy.setContentDescription("复制节点链接 " + n.label());
             h.copy.setOnClickListener(v -> copyNode(n.raw));
             h.delete.setOnClickListener(v -> deleteNode(n.raw));
