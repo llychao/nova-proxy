@@ -1,7 +1,6 @@
 package com.dsh.novaproxy;
 
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.app.Dialog;
@@ -902,51 +901,15 @@ public class MainActivity extends Activity {
             statusView.setText("正在测速中，请稍候");
             return;
         }
-        final Dialog dialog = new Dialog(this);
-        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(dp(20), dp(18), dp(20), dp(16));
-        box.setBackground(rounded(0xFF101A27, 0xFF2B425E, dp(24)));
-        box.setClipToOutline(true);
-
-        TextView title = new TextView(this);
-        title.setText("备选节点");
-        title.setTextSize(17);
-        title.setTextColor(C_TEXT);
-        title.setTypeface(Typeface.DEFAULT_BOLD);
-        box.addView(title);
-
-        TextView subtitle = new TextView(this);
-        subtitle.setText("选择节点来源；cron 每天更新远端 Top9 和候选池");
-        subtitle.setTextSize(10.5f);
-        subtitle.setTextColor(C_MUTED);
-        LinearLayout.LayoutParams subLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        subLp.setMargins(0, dp(4), 0, dp(12));
-        box.addView(subtitle, subLp);
-
-        addBackupOption(box, dialog, "远程 Top9（推荐，秒开）",
-                "直接拉取每日 GitHub 测速 top9，立即使用", this::loadRemoteTopNodes);
-        addBackupOption(box, dialog, "候选池本地测速",
-                "拉取约 200 个候选，在手机本地测速选最快 9 个（较慢）", this::loadBackupNodes);
-        addBackupOption(box, dialog, "内置备选节点",
-                "使用 APK 内置的兜底节点", this::loadBundledBackupNodes);
-
-        TextView cancel = new TextView(this);
-        cancel.setText("取消");
-        cancel.setTextSize(12);
-        cancel.setTextColor(0xFF8FA6BF);
-        cancel.setGravity(Gravity.CENTER);
-        cancel.setPadding(dp(8), dp(10), dp(8), dp(10));
-        cancel.setOnClickListener(v -> dialog.dismiss());
-        LinearLayout.LayoutParams cancelLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        cancelLp.setMargins(0, dp(4), 0, 0);
-        box.addView(cancel, cancelLp);
-
-        dialog.setContentView(box);
-        dialog.show();
+        Modal modal = new Modal("更新备选", "选择节点来源，获取后替换当前备选列表", "ic_star");
+        addBackupOption(modal.content, modal.dialog, "远程 Top9  ›",
+                "载入每日精选的 9 个节点，快速更新", this::loadRemoteTopNodes);
+        addBackupOption(modal.content, modal.dialog, "候选池本地测速  ›",
+                "在手机当前网络实测，筛选最快 9 个节点，耗时较长", this::loadBackupNodes);
+        addBackupOption(modal.content, modal.dialog, "内置备选节点  ›",
+                "无需下载，使用安装包中的备用节点", this::loadBundledBackupNodes);
+        modal.button("取消", false, false, () -> modal.dialog.dismiss());
+        modal.show();
     }
 
     private void addBackupOption(LinearLayout box, Dialog dialog, String titleText,
@@ -959,13 +922,13 @@ public class MainActivity extends Activity {
         row.setClickable(true);
         TextView title = new TextView(this);
         title.setText(titleText);
-        title.setTextSize(12.5f);
+        title.setTextSize(14f);
         title.setTextColor(C_TEXT);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         row.addView(title);
         TextView desc = new TextView(this);
         desc.setText(descText);
-        desc.setTextSize(9.5f);
+        desc.setTextSize(12f);
         desc.setTextColor(C_MUTED);
         LinearLayout.LayoutParams descLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -1244,45 +1207,177 @@ public class MainActivity extends Activity {
         prefs.edit().putString("manual_nodes", sb.toString()).apply();
     }
 
+    private final class Modal {
+        final Dialog dialog = new Dialog(MainActivity.this);
+        final LinearLayout box = new LinearLayout(MainActivity.this);
+        final LinearLayout content = new LinearLayout(MainActivity.this);
+        final LinearLayout actions = new LinearLayout(MainActivity.this);
+        final TextView description;
+
+        Modal(String title, String subtitle, String iconName) {
+            dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+            box.setOrientation(LinearLayout.VERTICAL);
+            box.setPadding(dp(20), dp(20), dp(20), dp(18));
+            box.setBackground(rounded(C_SURFACE, C_BORDER, dp(24)));
+            box.setClipToOutline(true);
+            LinearLayout header = new LinearLayout(MainActivity.this);
+            header.setGravity(Gravity.CENTER_VERTICAL);
+            android.widget.ImageView icon = new android.widget.ImageView(MainActivity.this);
+            int resource = getResources().getIdentifier(iconName, "drawable", getPackageName());
+            if (resource != 0) icon.setImageResource(resource);
+            icon.setColorFilter(C_CYAN);
+            icon.setPadding(dp(10), dp(10), dp(10), dp(10));
+            icon.setBackground(rounded(0xFF132A43, 0xFF275078, dp(12)));
+            header.addView(icon, new LinearLayout.LayoutParams(dp(40), dp(40)));
+            TextView heading = modalText(title, 18, C_TEXT);
+            heading.setTypeface(Typeface.DEFAULT_BOLD);
+            LinearLayout.LayoutParams headingLp = new LinearLayout.LayoutParams(0, -2, 1);
+            headingLp.leftMargin = dp(12);
+            header.addView(heading, headingLp);
+            TextView close = modalText("×", 24, C_MUTED);
+            close.setGravity(Gravity.CENTER);
+            close.setContentDescription("关闭");
+            close.setBackground(new RippleDrawable(ColorStateList.valueOf(0x22FFFFFF),
+                    rounded(C_SURFACE_HI, 0, dp(12)), null));
+            close.setOnClickListener(v -> dialog.dismiss());
+            header.addView(close, new LinearLayout.LayoutParams(dp(40), dp(40)));
+            box.addView(header);
+            description = modalText(subtitle, 12, C_MUTED);
+            description.setLineSpacing(dp(3), 1);
+            LinearLayout.LayoutParams descLp = new LinearLayout.LayoutParams(-1, -2);
+            descLp.setMargins(0, dp(12), 0, dp(16));
+            box.addView(description, descLp);
+            content.setOrientation(LinearLayout.VERTICAL);
+            box.addView(content);
+            LinearLayout.LayoutParams actionsLp = new LinearLayout.LayoutParams(-1, -2);
+            actionsLp.topMargin = dp(14);
+            box.addView(actions, actionsLp);
+            dialog.setContentView(box);
+        }
+
+        void button(String label, boolean primary, boolean danger, Runnable action) {
+            TextView button = subscriptionButton(label,
+                    primary ? primaryTileBg() : rounded(
+                            danger ? 0xFF291B27 : C_SURFACE_HI,
+                            danger ? 0xFF553042 : C_BORDER, dp(14)),
+                    danger ? C_ROSE : primary ? Color.WHITE : C_TEXT);
+            button.setMinHeight(dp(48));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1);
+            if (actions.getChildCount() > 0) lp.leftMargin = dp(10);
+            actions.addView(button, lp);
+            button.setOnClickListener(v -> action.run());
+        }
+
+        void list(ListView list, int rows) {
+            list.setBackgroundColor(Color.TRANSPARENT);
+            list.setDivider(new ColorDrawable(Color.TRANSPARENT));
+            list.setDividerHeight(dp(8));
+            list.setPadding(0, 0, 0, dp(2));
+            int screenHeight = getResources().getDisplayMetrics().heightPixels;
+            int max = Math.min((int) (screenHeight * 0.43f), Math.max(dp(64), screenHeight - dp(280)));
+            content.addView(list, new LinearLayout.LayoutParams(-1, Math.min(dp(76 * Math.max(1, rows)), max)));
+        }
+
+        void show() {
+            dialog.show();
+            Window window = dialog.getWindow();
+            if (window != null) {
+                window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+                window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+                WindowManager.LayoutParams lp = window.getAttributes();
+                lp.dimAmount = 0.72f;
+                window.setAttributes(lp);
+                window.setLayout(Math.min(dp(400), getResources().getDisplayMetrics().widthPixels - dp(30)), -2);
+            }
+        }
+    }
+
+    private TextView modalText(String text, float size, int color) {
+        TextView view = new TextView(this);
+        view.setText(text);
+        view.setTextSize(size);
+        view.setTextColor(color);
+        return view;
+    }
+
+    private LinearLayout modalRow() {
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(12), dp(10), dp(10), dp(10));
+        row.setMinimumHeight(dp(68));
+        row.setBackground(new RippleDrawable(ColorStateList.valueOf(0x2249F0FF),
+                rounded(C_SURFACE_HI, C_BORDER, dp(14)), null));
+        return row;
+    }
+
+    private void modalRowLabel(LinearLayout row, String title, String detail) {
+        LinearLayout column = new LinearLayout(this);
+        column.setOrientation(LinearLayout.VERTICAL);
+        TextView name = modalText(title, 14, C_TEXT);
+        name.setTypeface(Typeface.DEFAULT_BOLD);
+        name.setMaxLines(2);
+        name.setEllipsize(TextUtils.TruncateAt.END);
+        column.addView(name);
+        TextView meta = modalText(detail, 10, C_MUTED);
+        meta.setSingleLine(true);
+        meta.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+        LinearLayout.LayoutParams metaLp = new LinearLayout.LayoutParams(-1, -2);
+        metaLp.topMargin = dp(4);
+        column.addView(meta, metaLp);
+        row.addView(column, new LinearLayout.LayoutParams(0, -2, 1));
+    }
+
     private void showAppRouting() {
-        AlertDialog loading = new AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
-                .setTitle("应用分流").setMessage("正在读取本机应用…").setNegativeButton("取消", null).create();
+        Modal loading = new Modal("应用分流", "正在读取本机应用…", "ic_power");
+        loading.button("取消", false, false, () -> loading.dialog.dismiss());
         loading.show();
         new Thread(() -> {
             try {
                 List<AppRouting.App> apps = AppRouting.installed(this);
                 java.util.Set<String> direct = AppRouting.direct(prefs, apps);
                 runOnUiThread(() -> {
-                    if (isFinishing() || isDestroyed() || !loading.isShowing()) return;
-                    loading.dismiss();
-                    String[] labels = new String[apps.size()];
-                    boolean[] checked = new boolean[apps.size()];
-                    for (int i = 0; i < apps.size(); i++) {
-                        AppRouting.App app = apps.get(i);
-                        labels[i] = app.label + "\n" + app.pkg;
-                        checked[i] = direct.contains(app.pkg);
-                    }
-                    new AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
-                            .setTitle("勾选直连应用 · 重新连接后生效")
-                            .setMultiChoiceItems(labels, checked, (d, which, selected) -> {
-                                String pkg = apps.get(which).pkg;
-                                if (selected) direct.add(pkg);
-                                else direct.remove(pkg);
-                            })
-                            .setNegativeButton("取消", null)
-                            .setPositiveButton("保存", (d, which) -> {
-                                prefs.edit().putStringSet(AppRouting.KEY,
-                                        new java.util.HashSet<>(direct)).apply();
-                                statusView.setText("应用分流已保存，请断开并重新连接代理后生效");
-                                android.widget.Toast.makeText(this, "已保存，重新连接代理后生效",
-                                        android.widget.Toast.LENGTH_LONG).show();
-                            })
-                            .show();
+                    if (isFinishing() || isDestroyed() || !loading.dialog.isShowing()) return;
+                    loading.dialog.dismiss();
+                    Modal modal = new Modal("应用分流", "勾选的应用直连，其余沿用代理路由。保存后重连代理生效。", "ic_power");
+                    ListView list = new ListView(this);
+                    list.setAdapter(new BaseAdapter() {
+                        public int getCount() { return apps.size(); }
+                        public Object getItem(int i) { return apps.get(i); }
+                        public long getItemId(int i) { return i; }
+                        public View getView(int i, View recycled, ViewGroup parent) {
+                            AppRouting.App app = apps.get(i);
+                            LinearLayout row = modalRow();
+                            modalRowLabel(row, app.label, app.pkg);
+                            android.widget.CheckBox check = new android.widget.CheckBox(MainActivity.this);
+                            check.setButtonTintList(ColorStateList.valueOf(C_CYAN));
+                            check.setChecked(direct.contains(app.pkg));
+                            check.setContentDescription(app.label + "直连");
+                            check.setFocusable(false);
+                            check.setMinWidth(dp(48));
+                            check.setMinHeight(dp(48));
+                            check.setOnCheckedChangeListener((v, selected) -> {
+                                if (selected) direct.add(app.pkg); else direct.remove(app.pkg);
+                            });
+                            row.addView(check);
+                            row.setOnClickListener(v -> check.setChecked(!check.isChecked()));
+                            return row;
+                        }
+                    });
+                    modal.list(list, apps.size());
+                    modal.button("取消", false, false, () -> modal.dialog.dismiss());
+                    modal.button("保存设置", true, false, () -> {
+                        prefs.edit().putStringSet(AppRouting.KEY, new java.util.HashSet<>(direct)).apply();
+                        statusView.setText("应用分流已保存，请断开并重新连接代理后生效");
+                        android.widget.Toast.makeText(this, "已保存，重新连接代理后生效",
+                                android.widget.Toast.LENGTH_LONG).show();
+                        modal.dialog.dismiss();
+                    });
+                    modal.show();
                 });
             } catch (RuntimeException e) {
                 runOnUiThread(() -> {
-                    if (isFinishing() || isDestroyed() || !loading.isShowing()) return;
-                    loading.dismiss();
+                    if (isFinishing() || isDestroyed() || !loading.dialog.isShowing()) return;
+                    loading.dialog.dismiss();
                     android.widget.Toast.makeText(this, "读取应用失败，请重试",
                             android.widget.Toast.LENGTH_SHORT).show();
                 });
@@ -1313,12 +1408,7 @@ public class MainActivity extends Activity {
             android.widget.Toast.makeText(this, "暂无手动保存的节点", android.widget.Toast.LENGTH_SHORT).show();
             return;
         }
-        final int theme = android.R.style.Theme_Material_Dialog_Alert;
-        AlertDialog manager = new AlertDialog.Builder(this, theme)
-                .setTitle("手动保存的节点")
-                .setPositiveButton("完成", null)
-                .setNeutralButton("一键清空", null)
-                .create();
+        Modal manager = new Modal("管理已存", "共 " + saved.size() + " 个手动节点 · 删除记录不会影响备选列表和当前连接", "ic_add");
         class SavedAdapter extends BaseAdapter {
             public int getCount() { return saved.size(); }
             public String getItem(int i) { return saved.get(i); }
@@ -1326,18 +1416,20 @@ public class MainActivity extends Activity {
 
             void confirm(String raw, String label) {
                 boolean all = raw == null;
-                new AlertDialog.Builder(MainActivity.this, theme)
-                        .setTitle(all ? "清空全部 " + saved.size() + " 个手动节点？" : "删除手动节点？")
-                        .setMessage((all ? "" : label + "\n\n") + "仅移除手动保存记录，不影响备选列表和当前连接。")
-                        .setNegativeButton("取消", null)
-                        .setPositiveButton(all ? "清空" : "删除", (d, which) -> {
-                            if (all) saved.clear();
-                            else saved.remove(raw);
-                            saveSavedManualNodes(saved);
-                            subtitle.setText("粘贴节点链接或 Base64 文本 · 已保存 " + saved.size() + " 个");
-                            notifyDataSetChanged();
-                            if (saved.isEmpty()) manager.dismiss();
-                        }).show().getButton(AlertDialog.BUTTON_POSITIVE).setTextColor(C_ROSE);
+                Modal confirm = new Modal(all ? "清空手动记录" : "删除手动记录",
+                        (all ? "将清空全部 " + saved.size() + " 个手动保存的节点。" : label + "\n")
+                                + "仅移除保存记录，备选列表和当前连接保持不变。", "ic_add");
+                confirm.button("取消", false, false, () -> confirm.dialog.dismiss());
+                confirm.button(all ? "确认清空" : "确认删除", false, true, () -> {
+                    if (all) saved.clear(); else saved.remove(raw);
+                    saveSavedManualNodes(saved);
+                    subtitle.setText("粘贴节点链接或 Base64 文本 · 已保存 " + saved.size() + " 个");
+                    manager.description.setText("共 " + saved.size() + " 个手动节点 · 删除记录不会影响备选列表和当前连接");
+                    notifyDataSetChanged();
+                    confirm.dialog.dismiss();
+                    if (saved.isEmpty()) manager.dialog.dismiss();
+                });
+                confirm.show();
             }
 
             public View getView(int i, View recycled, ViewGroup parent) {
@@ -1345,17 +1437,14 @@ public class MainActivity extends Activity {
                 ProxyConfig.Node node = ProxyConfig.parseNode(raw);
                 String label = node == null ? "无法解析的节点 " + (i + 1)
                         : node.label() + "\n" + node.host + ":" + node.port;
-                LinearLayout row = new LinearLayout(MainActivity.this);
-                row.setGravity(Gravity.CENTER_VERTICAL);
-                row.setPadding(dp(20), dp(6), dp(12), dp(6));
-                TextView name = new TextView(MainActivity.this);
-                name.setText(label);
-                name.setTextColor(C_TEXT);
-                name.setMaxLines(3);
-                name.setEllipsize(TextUtils.TruncateAt.END);
-                row.addView(name, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+                LinearLayout row = modalRow();
+                modalRowLabel(row, node == null ? label : node.label(),
+                        node == null ? "无法解析的链接" : node.protoUpper() + " · " + node.host + ":" + node.port);
                 TextView remove = new TextView(MainActivity.this);
                 remove.setText("删除");
+                remove.setTextSize(12);
+                remove.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33FF8092),
+                        rounded(0xFF291B27, 0xFF553042, dp(10)), null));
                 remove.setContentDescription("删除 " + label);
                 remove.setTextColor(C_ROSE);
                 remove.setGravity(Gravity.CENTER);
@@ -1367,11 +1456,10 @@ public class MainActivity extends Activity {
         SavedAdapter adapter = new SavedAdapter();
         ListView list = new ListView(this);
         list.setAdapter(adapter);
-        manager.setView(list);
+        manager.list(list, saved.size());
+        manager.button("一键清空", false, true, () -> adapter.confirm(null, null));
+        manager.button("完成", true, false, () -> manager.dialog.dismiss());
         manager.show();
-        TextView clear = manager.getButton(AlertDialog.BUTTON_NEUTRAL);
-        clear.setTextColor(C_ROSE);
-        clear.setOnClickListener(v -> adapter.confirm(null, null));
     }
 
     private void showAddNodeDialog() {
