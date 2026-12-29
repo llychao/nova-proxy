@@ -262,12 +262,16 @@ public final class ProxyConfig {
         final boolean gh = githubDnsPort > 0;
         StringBuilder sb = new StringBuilder();
         sb.append("{\"log\":{\"loglevel\":\"warning\"},");
-        sb.append("\"inbounds\":[{\"tag\":\"tun\",\"protocol\":\"tun\",\"settings\":{\"name\":\"xray0\",\"MTU\":1500,\"userLevel\":8},\"sniffing\":{\"enabled\":true,\"destOverride\":[\"http\",\"tls\",\"quic\"],\"routeOnly\":true}},");
+        sb.append("\"inbounds\":[{\"tag\":\"tun\",\"protocol\":\"tun\",\"settings\":{\"name\":\"xray0\",\"MTU\":1500,\"userLevel\":8},\"sniffing\":{\"enabled\":true,\"destOverride\":[\"http\",\"tls\",\"quic\"],\"routeOnly\":").append(!gh).append("}},");
         sb.append("{\"tag\":\"local-http\",\"listen\":\"127.0.0.1\",\"port\":").append(LOCAL_HTTP_PORT).append(",\"protocol\":\"http\",\"settings\":{\"allowTransparent\":false}}],");
         sb.append("\"outbounds\":[");
         sb.append(outbound(n));
         sb.append(",{\"tag\":\"direct\",\"protocol\":\"freedom\"},{\"tag\":\"block\",\"protocol\":\"blackhole\"}");
-        if (gh) sb.append(",{\"tag\":\"dns-out\",\"protocol\":\"dns\"}");
+        if (gh) {
+            // Re-resolve sniffed GitHub hostnames through the live preferred-IP DNS.
+            sb.append(",{\"tag\":\"github-direct\",\"protocol\":\"freedom\",\"settings\":{\"domainStrategy\":\"UseIPv4\"}}");
+            sb.append(",{\"tag\":\"dns-out\",\"protocol\":\"dns\"}");
+        }
         sb.append("],");
         sb.append("\"routing\":{\"domainStrategy\":\"AsIs\",\"rules\":[");
         if (gh) {
@@ -275,7 +279,7 @@ public final class ProxyConfig {
             sb.append("{\"type\":\"field\",\"inboundTag\":[\"local-http\"],\"domain\":[\"full:raw.githubusercontent.com\"],\"outboundTag\":\"proxy\"},");
             sb.append("{\"type\":\"field\",\"port\":\"53\",\"outboundTag\":\"dns-out\"},");
             sb.append("{\"type\":\"field\",\"domain\":[");
-            sb.append(githubDomains()).append("],\"outboundTag\":\"direct\"},");
+            sb.append(githubDomains()).append("],\"outboundTag\":\"github-direct\"},");
         }
         sb.append("{\"type\":\"field\",\"ip\":[\"10.0.0.0/8\",\"172.16.0.0/12\",\"192.168.0.0/16\",\"127.0.0.0/8\",\"169.254.0.0/16\"],\"outboundTag\":\"direct\"}]},");
         sb.append("\"dns\":{\"servers\":[");
