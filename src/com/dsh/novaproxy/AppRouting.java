@@ -15,7 +15,8 @@ final class AppRouting {
     static final String KEY = "direct_apps";
     private static final Set<String> DEFAULTS = new HashSet<>(Arrays.asList(
             "com.tencent.mm", "com.ss.android.ugc.aweme", "com.ss.android.ugc.aweme.lite",
-            "com.eastmoney.android", "com.hexin.plat.android", "com.autonavi.minimap"));
+            "com.eastmoney.android", "com.hexin.plat.android", "com.autonavi.minimap",
+            "com.deepseek.chat", "com.larus"));
 
     static final class App {
         final String pkg;
@@ -44,9 +45,13 @@ final class AppRouting {
         if (prefs.contains(KEY))
             return new HashSet<>(prefs.getStringSet(KEY, java.util.Collections.emptySet()));
         Set<String> result = new HashSet<>(DEFAULTS);
-        // The package name for this app is unknown. Resolve its displayed name locally.
+        // Match displayed names too for apps with unknown or alternative package names.
         for (App app : installed) {
-            if ("盈界".equals(app.label.trim())) result.add(app.pkg);
+            String label = app.label.trim();
+            if ("盈界".equals(label) || "deepseek".equalsIgnoreCase(label)
+                    || "dsh-Go".equalsIgnoreCase(label) || "豆包".equals(label)
+                    || "财联社".equals(label) || "东方财富".equals(label))
+                result.add(app.pkg);
         }
         return result;
     }
