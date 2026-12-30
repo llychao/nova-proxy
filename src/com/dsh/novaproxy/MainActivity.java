@@ -2371,4 +2371,24 @@ public class MainActivity extends Activity {
             return convertView;
         }
     }
+
+    Dialog showUpdateDialog(String title, String versions, String message,
+                            String later, String confirm, final Runnable action) {
+        Modal modal = new Modal(title, message, "ic_refresh");
+        if (versions != null) {
+            TextView badge = modalText(versions, 16, C_CYAN);
+            badge.setTypeface(Typeface.DEFAULT_BOLD);
+            badge.setGravity(Gravity.CENTER);
+            badge.setPadding(dp(8), dp(12), dp(8), dp(12));
+            badge.setBackground(rounded(C_SURFACE_HI, C_BORDER, dp(14)));
+            modal.content.addView(badge);
+        }
+        modal.button(later, false, false, () -> modal.dialog.dismiss());
+        modal.button(confirm, true, false, () -> {
+            modal.dialog.dismiss();
+            action.run();
+        });
+        modal.show();
+        return modal.dialog;
+    }
 }
