@@ -68,6 +68,11 @@ import libv2ray.Libv2ray;
 import org.json.JSONObject;
 
 public class MainActivity extends Activity {
+    private AppUpdates appUpdates;
+    private final View.OnClickListener checkUpdates = new View.OnClickListener() {
+        @Override public void onClick(View view) { appUpdates.check(true); }
+    };
+
     private static final int REQ_VPN = 1001;
     private static final int REQ_GH_VPN = 1002;
     private static final String PREF_CUSTOM_SUBS = "custom_subs";
@@ -199,6 +204,7 @@ public class MainActivity extends Activity {
 
     @Override protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        appUpdates = new AppUpdates(this);
         Window window = getWindow();
         window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
         int pageBg = C_BG;
@@ -291,6 +297,8 @@ public class MainActivity extends Activity {
         versionView.setLetterSpacing(0.04f);
         versionView.setGravity(Gravity.CENTER);
         versionView.setBackground(rounded(0x1F8CC2FF, 0xFF33496B, dp(20)));
+        versionView.setOnClickListener(checkUpdates);
+        versionView.setContentDescription(versionView.getText() + "，检查更新");
         versionView.setPadding(dp(9), dp(4), dp(9), dp(4));
         titleRow.addView(versionView);
         heroContent.addView(titleRow);
@@ -538,6 +546,14 @@ public class MainActivity extends Activity {
         foot.setGravity(Gravity.CENTER);
         foot.setLetterSpacing(0.04f);
         foot.setPadding(0, dp(8), 0, dp(3));
+        TextView checkApp = new TextView(this);
+        checkApp.setText("检查更新");
+        checkApp.setTextColor(C_CYAN);
+        checkApp.setTextSize(13);
+        checkApp.setGravity(Gravity.CENTER);
+        checkApp.setMinHeight(dp(36));
+        checkApp.setOnClickListener(checkUpdates);
+        root.addView(checkApp);
         root.addView(foot);
 
         setContentView(root);
@@ -2044,6 +2060,7 @@ public class MainActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
+        appUpdates.resume();
         if (!receiverRegistered) {
             IntentFilter f = new IntentFilter(ProxyVpnService.ACTION_STATE);
             f.addAction(VpnDnsService.ACTION_STATE);
@@ -2056,6 +2073,7 @@ public class MainActivity extends Activity {
     }
 
     @Override protected void onPause() {
+        appUpdates.pause();
         super.onPause();
         if (receiverRegistered) {
             unregisterReceiver(stateReceiver);
