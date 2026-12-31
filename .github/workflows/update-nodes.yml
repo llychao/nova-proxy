@@ -35,9 +35,8 @@ jobs:
         run: |
           if [[ "$EVENT" == schedule || -n "$SLOT" ]]; then
             start=$(( $(date -u +%s) / 7200 * 7200 ))
-            updated=$(date -u -d "$(jq -r .updated_at assets/nodes-meta.json)" +%s)
-            if [[ -n "$SLOT" && "$SLOT" != "$start" ]] || (( updated >= start )); then
-              echo 'Dry run, expired window or already updated'
+            if [[ -n "$SLOT" && "$SLOT" != "$start" ]]; then
+              echo 'Dry run or expired window'
               exit 0
             fi
           fi
