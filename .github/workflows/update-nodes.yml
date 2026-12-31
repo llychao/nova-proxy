@@ -1,9 +1,16 @@
 name: Update free nodes (main)
 
+run-name: Update free nodes · ${{ inputs.origin || github.event_name }} ${{ inputs.slot }}
 on:
   schedule:
     - cron: '1 */2 * * *' # every 2 hours
   workflow_dispatch:
+    inputs:
+      origin:
+        type: string
+      slot:
+        type: string
+        description: UTC two-hour window, blank for manual update
 
 permissions:
   contents: write
@@ -21,11 +28,27 @@ jobs:
         with:
           ref: main
           fetch-depth: 0
+      - id: window
+        env:
+          SLOT: ${{ inputs.slot }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          if [[ "$EVENT" == schedule || -n "$SLOT" ]]; then
+            start=$(( $(date -u +%s) / 7200 * 7200 ))
+            updated=$(date -u -d "$(jq -r .updated_at assets/nodes-meta.json)" +%s)
+            if [[ -n "$SLOT" && "$SLOT" != "$start" ]] || (( updated >= start )); then
+              echo 'Dry run, expired window or already updated'
+              exit 0
+            fi
+          fi
+          echo "run=true" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-java@v4
+        if: steps.window.outputs.run == 'true'
         with:
           distribution: temurin
           java-version: '17'
       - name: Prepare Xray and parser
+        if: steps.window.outputs.run == 'true'
         run: |
           mkdir -p cron/classes cron/bin
           javac -encoding UTF-8 -d cron/classes src/com/dsh/novaproxy/ProxyConfig.java
@@ -34,8 +57,10 @@ jobs:
           chmod +x cron/bin/xray
           cron/bin/xray version
       - name: Fetch and test nodes
+        if: steps.window.outputs.run == 'true'
         run: python3 cron/update_nodes.py
       - name: Commit updated nodes
+        if: steps.window.outputs.run == 'true'
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
