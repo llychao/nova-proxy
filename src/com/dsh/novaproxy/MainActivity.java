@@ -269,21 +269,21 @@ public class MainActivity extends Activity {
 
         titleRow.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
 
-        speedBtn = new TextView(this);
-        speedBtn.setText("自动测速");
-        speedBtn.setTextSize(10);
-        speedBtn.setTextColor(C_CYAN);
-        speedBtn.setLetterSpacing(0.04f);
-        speedBtn.setGravity(Gravity.CENTER);
-        speedBtn.setPadding(dp(9), dp(4), dp(9), dp(4));
-        speedBtn.setBackground(new RippleDrawable(ColorStateList.valueOf(0x3363E0FA),
+        TextView checkApp = new TextView(this);
+        checkApp.setText("检查更新");
+        checkApp.setTextSize(10);
+        checkApp.setTextColor(C_CYAN);
+        checkApp.setGravity(Gravity.CENTER);
+        checkApp.setSingleLine(true);
+        checkApp.setPadding(dp(9), dp(4), dp(9), dp(4));
+        checkApp.setBackground(new RippleDrawable(ColorStateList.valueOf(0x3363E0FA),
                 rounded(0xFF112B42, 0xFF2B6287, dp(20)), null));
-        speedBtn.setClickable(true);
-        speedBtn.setFocusable(true);
-        LinearLayout.LayoutParams speedLp = new LinearLayout.LayoutParams(
+        checkApp.setOnClickListener(checkUpdates);
+        checkApp.setFocusable(true);
+        LinearLayout.LayoutParams checkLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        speedLp.setMargins(0, 0, dp(6), 0);
-        titleRow.addView(speedBtn, speedLp);
+        checkLp.rightMargin = dp(6);
+        titleRow.addView(checkApp, checkLp);
 
         TextView versionView = new TextView(this);
         String versionName = "1.0.0";
@@ -303,15 +303,40 @@ public class MainActivity extends Activity {
         titleRow.addView(versionView);
         heroContent.addView(titleRow);
 
+        LinearLayout subtitleRow = new LinearLayout(this);
+        subtitleRow.setOrientation(LinearLayout.HORIZONTAL);
+        subtitleRow.setGravity(Gravity.CENTER_VERTICAL);
         TextView tagline = new TextView(this);
         tagline.setText("XRAY CORE   ·   GLOBAL PROXY");
         tagline.setTextSize(8.5f);
         tagline.setTextColor(0xFF6F88A6);
         tagline.setLetterSpacing(0.14f);
+        tagline.setSingleLine(true);
+        tagline.setEllipsize(TextUtils.TruncateAt.END);
         LinearLayout.LayoutParams tagLp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        tagLp.rightMargin = dp(6);
+        subtitleRow.addView(tagline, tagLp);
+
+        speedBtn = new TextView(this);
+        speedBtn.setText("自动测速");
+        speedBtn.setTextSize(10);
+        speedBtn.setTextColor(C_CYAN);
+        speedBtn.setLetterSpacing(0.04f);
+        speedBtn.setGravity(Gravity.CENTER);
+        speedBtn.setSingleLine(true);
+        speedBtn.setPadding(dp(9), dp(4), dp(9), dp(4));
+        speedBtn.setBackground(new RippleDrawable(ColorStateList.valueOf(0x3363E0FA),
+                rounded(0xFF112B42, 0xFF2B6287, dp(20)), null));
+        speedBtn.setClickable(true);
+        speedBtn.setFocusable(true);
+        LinearLayout.LayoutParams speedLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        tagLp.setMargins(0, dp(4), 0, 0);
-        heroContent.addView(tagline, tagLp);
+        subtitleRow.addView(speedBtn, speedLp);
+        LinearLayout.LayoutParams subtitleLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        subtitleLp.topMargin = dp(4);
+        heroContent.addView(subtitleRow, subtitleLp);
 
         LinearLayout stateRow = new LinearLayout(this);
         stateRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -546,14 +571,6 @@ public class MainActivity extends Activity {
         foot.setGravity(Gravity.CENTER);
         foot.setLetterSpacing(0.04f);
         foot.setPadding(0, dp(8), 0, dp(3));
-        TextView checkApp = new TextView(this);
-        checkApp.setText("检查更新");
-        checkApp.setTextColor(C_CYAN);
-        checkApp.setTextSize(13);
-        checkApp.setGravity(Gravity.CENTER);
-        checkApp.setMinHeight(dp(36));
-        checkApp.setOnClickListener(checkUpdates);
-        root.addView(checkApp);
         root.addView(foot);
 
         setContentView(root);
