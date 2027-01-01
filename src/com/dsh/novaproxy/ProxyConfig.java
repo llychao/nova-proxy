@@ -3,7 +3,7 @@ package com.dsh.novaproxy;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
-import java.util.Base64;
+import java.io.ByteArrayOutputStream;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -123,6 +123,12 @@ public final class ProxyConfig {
             if (p.equals("vmess")) parsed = parseVmess(raw, n);
             else if (p.equals("ss")) parsed = parseSs(raw, n);
             else { parseUserUri(raw, p, n); parsed = n; }
+            if (parsed.host.trim().isEmpty() || parsed.port < 1 || parsed.port > 65535
+                    || (("vmess".equals(p) || "vless".equals(p)) && parsed.id.isEmpty())
+                    || (("trojan".equals(p) || "ss".equals(p)) && parsed.password.isEmpty())
+                    || ("ss".equals(p) && parsed.method.isEmpty())) {
+                throw new IllegalArgumentException("bad host/port or missing credentials");
+            }
             if ("vless".equals(p) && "none".equals(parsed.security)
                     && (parsed.encryption == null || parsed.encryption.isEmpty() || "none".equals(parsed.encryption))) {
                 parsed.supported = false;
@@ -173,12 +179,12 @@ public final class ProxyConfig {
         if (at >= 0) {
             user = authority.substring(0, at);
             hostPort = authority.substring(at + 1);
-            user = urlDecode(user);
+            user = uriDecode(user);
             if (!user.contains(":")) {
                 user = new String(decodeBase64(user), StandardCharsets.UTF_8);
             }
         } else {
-            String decoded = new String(decodeBase64(urlDecode(authority)), StandardCharsets.UTF_8);
+            String decoded = new String(decodeBase64(uriDecode(authority)), StandardCharsets.UTF_8);
             int a = decoded.lastIndexOf('@');
             if (a < 0) throw new IllegalArgumentException("bad ss link");
             user = decoded.substring(0, a);
@@ -211,7 +217,7 @@ public final class ProxyConfig {
         }
         int at = authority.lastIndexOf('@');
         if (at < 0) throw new IllegalArgumentException("missing @");
-        String user = urlDecode(authority.substring(0, at));
+        String user = uriDecode(authority.substring(0, at));
         parseHostPort(authority.substring(at + 1), n);
         n.id = user;
         if (proto.equals("trojan")) {
@@ -422,6 +428,11 @@ public final class ProxyConfig {
         catch (Exception e) { return s; }
     }
 
+    // URI userinfo is not form data: a literal '+' is a credential character.
+    private static String uriDecode(String s) {
+        return urlDecode(s.replace("+", "%2B"));
+    }
+
     private static String jget(String json, String key, String def) {
         String v = jgetAny(json, key);
         return v == null ? def : v;
@@ -461,20 +472,40 @@ public final class ProxyConfig {
         try { return Integer.parseInt(s.trim()); } catch (Exception e) { return 0; }
     }
 
+    // java.util.Base64 was added in Android API 26; Nova also supports API 24/25.
+    // Keep this parser usable by the desktop JVM node-processing script.
     public static byte[] decodeBase64(String s) {
-        s = s.trim().replaceAll("\\s", "");
-        while (s.length() % 4 != 0) s += "=";
-        try {
-            return Base64.getDecoder().decode(s);
-        } catch (Exception e) {
-            try {
-                s = s.replace('-', '+').replace('_', '/');
-                while (s.length() % 4 != 0) s += "=";
-                return Base64.getDecoder().decode(s);
-            } catch (Exception e2) {
-                return new byte[0];
+        if (s == null) return new byte[0];
+        ByteArrayOutputStream out = new ByteArrayOutputStream(s.length() / 4 * 3);
+        int bits = 0, pending = 0, count = 0, padding = 0;
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (Character.isWhitespace(c)) continue;
+            if (c == '=') {
+                if (++padding > 2) return new byte[0];
+                continue;
+            }
+            if (padding != 0) return new byte[0];
+            int value;
+            if (c >= 'A' && c <= 'Z') value = c - 'A';
+            else if (c >= 'a' && c <= 'z') value = c - 'a' + 26;
+            else if (c >= '0' && c <= '9') value = c - '0' + 52;
+            else if (c == '+' || c == '-') value = 62;
+            else if (c == '/' || c == '_') value = 63;
+            else return new byte[0];
+            count++;
+            bits = (bits << 6) | value;
+            pending += 6;
+            if (pending >= 8) {
+                pending -= 8;
+                out.write(bits >> pending);
+                bits &= (1 << pending) - 1;
             }
         }
+        int remainder = count % 4;
+        if (remainder == 1 || (padding > 0 && (count + padding) % 4 != 0))
+            return new byte[0];
+        return out.toByteArray();
     }
 
     private static String q(String s) {

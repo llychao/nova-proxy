@@ -887,7 +887,7 @@ public class MainActivity extends Activity {
             final String online = fetched;
             runOnUiThread(() -> {
                 if (isFinishing() || isDestroyed()) return;
-                if (gen != nodeGeneration) {
+                if (gen != nodeGeneration || speedTesting) {
                     backupBtn.setEnabled(true);
                     backupBtn.setAlpha(1f);
                     return;

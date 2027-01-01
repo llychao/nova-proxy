@@ -1,6 +1,6 @@
 #!/bin/bash
 # 构建 Nova 代理 APK（无 Gradle：aapt + javac + D8 + apksigner）
-set -e
+set -euo pipefail
 cd "$(dirname "$0")"
 SDK=${ANDROID_SDK:-/root/android-sdk}
 JAR=${ANDROID_JAR:-$SDK/p33/android-13/android.jar}
@@ -17,7 +17,7 @@ java -cp "$D8JAR" com.android.tools.r8.D8 --release --min-api 24 --lib "$JAR" \
     --output "$OUT/dex" $(find "$OUT/classes" -name '*.class') libs/v2ray-classes.jar
 
 aapt package -f -M AndroidManifest.xml -S res -I "$JAR" -F "$OUT/app-unsigned.apk"
-( cd "$OUT/dex" && aapt add ../app-unsigned.apk classes.dex >/dev/null )
+( cd "$OUT/dex" && aapt add ../app-unsigned.apk classes*.dex >/dev/null )
 cp libs/libgojni.so "$OUT/apk/lib/arm64-v8a/libgojni.so"
 cp assets/nodes.txt "$OUT/apk/assets/nodes.txt"
 cp assets/backup_nodes.txt "$OUT/apk/assets/backup_nodes.txt"
@@ -34,5 +34,6 @@ fi
 apksigner sign --ks "$KS" --ks-key-alias nova --ks-pass pass:nova123456 \
     --key-pass pass:nova123456 --v1-signing-enabled true --v2-signing-enabled true \
     --out "$OUT/$APK_NAME" "$OUT/app-aligned.apk"
-apksigner verify --verbose "$OUT/$APK_NAME" | head -6
+apksigner verify --verbose "$OUT/$APK_NAME" > "$OUT/signature-verify.txt"
+head -6 "$OUT/signature-verify.txt"
 ls -lh "$OUT/$APK_NAME"

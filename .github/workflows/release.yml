@@ -2,52 +2,82 @@ name: Release Android APK
 on:
   push:
     tags: ['v[0-9]+.[0-9]+.[0-9]+']
+  workflow_call:
+    inputs:
+      source_ref:
+        required: true
+        type: string
+      release_tag:
+        default: ''
+        type: string
+      dry_run:
+        default: true
+        type: boolean
+    secrets:
+      NOVA_KEYSTORE_BASE64:
+        required: true
+      NOVA_KEYSTORE_PASSWORD:
+        required: true
 
 permissions:
   contents: write
-
-concurrency: release-${{ github.ref }}
+concurrency:
+  group: nova-release-${{ github.repository }}
+  cancel-in-progress: false
 
 jobs:
   release:
-    if: github.event.created && !github.event.deleted
+    if: inputs.source_ref != '' || (github.event.created && !github.event.deleted)
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v6
         with:
-          persist-credentials: false
-      - name: Set Android version from tag
-        run: |
-          python3 - <<'PY'
-          import os, pathlib, re
-          tag = os.environ["GITHUB_REF_NAME"]
-          if not re.fullmatch(r"v[1-9][0-9]{0,2}\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})", tag):
-              raise SystemExit("Expected vMAJOR.MINOR.PATCH, each component <= 999")
-          major, minor, patch = map(int, tag[1:].split("."))
-          code = major * 1000000 + minor * 1000 + patch
-          path = pathlib.Path("AndroidManifest.xml")
-          manifest = path.read_text()
-          for field, value in (("versionName", tag[1:]), ("versionCode", code)):
-              manifest, count = re.subn(f'android:{field}="[^"]+"', f'android:{field}="{value}"', manifest)
-              if count != 1:
-                  raise SystemExit(f"Invalid manifest field {field}")
-          path.write_text(manifest)
-          PY
+          fetch-depth: 0
+          ref: ${{ inputs.source_ref || github.ref }}
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
-      - name: Compile and align unsigned APK
+      - name: Install Android SDK
         run: |
+          set -euo pipefail
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-33" "build-tools;35.0.0"
           tools="$ANDROID_HOME/build-tools/35.0.0"
           echo "$tools" >> "$GITHUB_PATH"
-          export PATH="$tools:$PATH"
-          export ANDROID_JAR="$ANDROID_HOME/platforms/android-33/android.jar"
-          export D8_JAR="$tools/lib/d8.jar"
-          bash build.sh --unsigned 2>build-errors.log || { tail -20 build-errors.log | sed "s/^/::error::/"; exit 1; }
-      - name: Sign and verify against v1.0.34 certificate
+          echo "ANDROID_JAR=$ANDROID_HOME/platforms/android-33/android.jar" >> "$GITHUB_ENV"
+          echo "D8_JAR=$tools/lib/d8.jar" >> "$GITHUB_ENV"
+      - name: Resolve version and verify previous APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_REF: ${{ inputs.source_ref }}
+          REQUESTED_TAG: ${{ inputs.release_tag }}
+        run: |
+          set -euo pipefail
+          previous=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)
+          git fetch origin --tags
+          if [[ -n "$SOURCE_REF" ]]; then
+            tag=$(python3 scripts/release_version.py plan --tag="$REQUESTED_TAG" --previous="$previous")
+          else
+            tag="$GITHUB_REF_NAME"
+          fi
+          mkdir -p "$RUNNER_TEMP/nova-previous"
+          gh release download "$previous" --repo "$GITHUB_REPOSITORY" --pattern "NovaProxy-$previous.apk" --dir "$RUNNER_TEMP/nova-previous"
+          old="$RUNNER_TEMP/nova-previous/NovaProxy-$previous.apk"
+          aapt dump badging "$old" > "$RUNNER_TEMP/previous-badging.txt"
+          python3 scripts/release_version.py verify --tag="$previous" --badging "$RUNNER_TEMP/previous-badging.txt"
+          apksigner verify --print-certs "$old" > "$RUNNER_TEMP/previous-cert.txt"
+          grep -Fx 'Signer #1 certificate SHA-256 digest: ff5872b5250c8cc98e3b33e730202f15a49f2188aa9fad964b9d1b505039f3ed' "$RUNNER_TEMP/previous-cert.txt"
+          python3 scripts/release_version.py apply --tag="$tag"
+          echo "RELEASE_TAG=$tag" >> "$GITHUB_ENV"
+          echo "PREVIOUS_TAG=$previous" >> "$GITHUB_ENV"
+          echo "SOURCE_SHA=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+      - name: Run regression tests and build unsigned APK
+        run: |
+          set -euo pipefail
+          bash test.sh
+          bash build.sh --unsigned
+      - name: Sign and verify against existing release certificate
         env:
           KEYSTORE_B64: ${{ secrets.NOVA_KEYSTORE_BASE64 }}
           KS_PASSWORD: ${{ secrets.NOVA_KEYSTORE_PASSWORD }}
@@ -56,26 +86,68 @@ jobs:
           : "${KEYSTORE_B64:?Missing NOVA_KEYSTORE_BASE64}" "${KS_PASSWORD:?Missing NOVA_KEYSTORE_PASSWORD}"
           key=$(mktemp)
           trap 'rm -f "$key"' EXIT
+          chmod 600 "$key"
           printf '%s' "$KEYSTORE_B64" | base64 --decode > "$key"
           unset KEYSTORE_B64
-          apk="build/NovaProxy-$GITHUB_REF_NAME.apk"
+          apk="build/NovaProxy-$RELEASE_TAG.apk"
           apksigner sign --ks "$key" --ks-pass env:KS_PASSWORD --out "$apk" build/app-aligned.apk
           unset KS_PASSWORD
           apksigner verify --verbose --print-certs "$apk" > build/cert.txt
           grep -Fx 'Signer #1 certificate SHA-256 digest: ff5872b5250c8cc98e3b33e730202f15a49f2188aa9fad964b9d1b505039f3ed' build/cert.txt
           aapt dump badging "$apk" > build/badging.txt
-          grep -F "versionName='${GITHUB_REF_NAME#v}'" build/badging.txt
-      - name: Publish signed APK with release notes
+          python3 scripts/release_version.py verify --tag="$RELEASE_TAG" --previous="$PREVIOUS_TAG" --badging build/badging.txt
+          (cd build && sha256sum "NovaProxy-$RELEASE_TAG.apk" > "NovaProxy-$RELEASE_TAG.apk.sha256")
+      - name: Upload verification APK
+        if: inputs.source_ref != '' && inputs.dry_run
+        uses: actions/upload-artifact@v4
+        with:
+          name: NovaProxy-${{ env.RELEASE_TAG }}-dry-run
+          path: |
+            build/NovaProxy-*.apk
+            build/NovaProxy-*.apk.sha256
+          if-no-files-found: error
+          retention-days: 7
+      - name: Create tag on verified source
+        if: inputs.source_ref != '' && !inputs.dry_run
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          apk="build/NovaProxy-$GITHUB_REF_NAME.apk"
-          notes="release-notes/$GITHUB_REF_NAME.md"
+          git fetch --tags origin
+          latest=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)
+          [[ "$latest" == "$PREVIOUS_TAG" ]]
+          python3 scripts/release_version.py plan --tag="$RELEASE_TAG" --previous="$latest"
+          git add AndroidManifest.xml
+          git diff --quiet
+          changed=$(git diff --cached --name-only)
+          [[ -z "$changed" || "$changed" == AndroidManifest.xml ]]
+          if [[ -n "$changed" ]]; then
+            git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m "release: $RELEASE_TAG"
+          fi
+          git tag "$RELEASE_TAG"
+          git push --porcelain origin "refs/tags/$RELEASE_TAG:refs/tags/$RELEASE_TAG" | tee "$RUNNER_TEMP/tag-push.txt"
+          grep -Fq '[new tag]' "$RUNNER_TEMP/tag-push.txt"
+          [[ "$(git ls-remote --refs origin "refs/tags/$RELEASE_TAG" | cut -f1)" == "$(git rev-parse HEAD)" ]]
+      - name: Upload draft and verify before publishing
+        if: inputs.source_ref == '' || !inputs.dry_run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          apk="NovaProxy-$RELEASE_TAG.apk"
+          notes="release-notes/$RELEASE_TAG.md"
           if [[ -s "$notes" ]]; then
             args=(--notes-file "$notes")
           else
-            args=(--notes-from-tag)
+            args=(--generate-notes)
           fi
-          gh release create "$GITHUB_REF_NAME" "$apk" --verify-tag \
-            --title "Nova 代理 $GITHUB_REF_NAME" "${args[@]}"
+          gh release create "$RELEASE_TAG" "build/$apk" "build/$apk.sha256" --verify-tag --draft \
+            --title "Nova 代理 $RELEASE_TAG" "${args[@]}"
+          mkdir -p "$RUNNER_TEMP/nova-verify"
+          gh release download "$RELEASE_TAG" --pattern "$apk*" --dir "$RUNNER_TEMP/nova-verify"
+          cmp "build/$apk" "$RUNNER_TEMP/nova-verify/$apk"
+          cmp "build/$apk.sha256" "$RUNNER_TEMP/nova-verify/$apk.sha256"
+          (cd "$RUNNER_TEMP/nova-verify" && sha256sum -c "$apk.sha256")
+          gh release edit "$RELEASE_TAG" --draft=false --latest
+          gh release view "$RELEASE_TAG" --json tagName,isDraft,url
+          echo "Release: https://github.com/$GITHUB_REPOSITORY/releases/tag/$RELEASE_TAG" >> "$GITHUB_STEP_SUMMARY"

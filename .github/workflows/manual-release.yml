@@ -1,0 +1,33 @@
+name: Manual Release APK
+on:
+  workflow_dispatch:
+    inputs:
+      source_ref:
+        description: '可信源码分支或 tag（默认 main）'
+        required: true
+        default: main
+        type: string
+      release_tag:
+        description: '新版本（例如 v1.0.43），留空自动递增'
+        required: false
+        default: ''
+        type: string
+      dry_run:
+        description: '仅验证构建和签名，不推 tag、不发布'
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    uses: ./.github/workflows/release.yml
+    with:
+      source_ref: ${{ inputs.source_ref || 'main' }}
+      release_tag: ${{ inputs.release_tag }}
+      dry_run: ${{ inputs.dry_run }}
+    secrets:
+      NOVA_KEYSTORE_BASE64: ${{ secrets.NOVA_KEYSTORE_BASE64 }}
+      NOVA_KEYSTORE_PASSWORD: ${{ secrets.NOVA_KEYSTORE_PASSWORD }}
