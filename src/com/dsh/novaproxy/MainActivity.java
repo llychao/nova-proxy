@@ -2040,6 +2040,13 @@ public class MainActivity extends Activity {
         }
     }
 
+    @Override public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == AppUpdates.REQUEST_UPDATE_STORAGE && appUpdates != null) {
+            appUpdates.onStoragePermissionResult(grantResults);
+        }
+    }
+
     private void updateSubscription(String url) {
         updateBtn.setEnabled(false);
         updateBtn.setText("更新中…");
